@@ -1,0 +1,151 @@
+import os
+from pathlib import Path
+from dotenv import load_dotenv
+from langchain_openai import ChatOpenAI
+from langchain.agents import create_agent
+from langchain.tools import tool
+from langgraph.checkpoint.memory import InMemorySaver
+import re
+
+from buscar import buscar_producto as buscar_fuzzy, catalogo
+
+#MODELO = "openai/gpt-4o-mini"
+MODELO = "openai/gpt-4.1-mini"
+#MODELO = "openai/gpt-4.1"
+
+load_dotenv()
+
+PRODUCTOS = {p["id"]: p for p in catalogo}
+
+# ---------- HERRAMIENTAS ----------
+# El docstring (texto entre """) es lo que el LLM lee para decidir cuándo usar cada herramienta.
+
+@tool
+def buscar_producto(consulta: str) -> str:
+    """Busca en el catálogo qué productos coinciden con lo que pide el vendedor.
+    Recibe el nombre o descripción del producto (ej. 'entraña', 'short rib prime').
+    Devuelve hasta 5 candidatos con su id y un puntaje (0-100) de qué tan parecidos son."""
+    r = buscar_fuzzy(consulta, top=100)
+    if r["estado"] == "no_encontrado":
+        return "no_encontrado: ningún producto del catálogo se parece a esa consulta."
+    lineas = ["candidatos (de más a menos parecido):"]
+    for c in r["candidatos"]:
+        lineas.append(f"- id={c['id']} | {c['producto']} | puntaje={c['puntaje']}")
+    return "\n".join(lineas)
+
+
+@tool
+def obtener_ficha(id_producto: str) -> str:
+    """Devuelve la ficha técnica completa de un producto y el link a su PDF.
+    Recibe el id exacto que devolvió buscar_producto."""
+    p = PRODUCTOS.get(id_producto)
+    if p is None:
+        return f"No existe el id '{id_producto}'. Usa buscar_producto primero."
+    ruta_txt = Path("textos") / (Path(p["archivo"]).stem + ".txt")
+    texto = ruta_txt.read_text(encoding="utf-8")
+    return (f"PRODUCTO: {p['producto']}\nPROVEEDOR: {p['proveedor']}\n"
+            f"LINK_PDF: {p['url_pdf']}\n\nFICHA TÉCNICA:\n{texto}")
+
+@tool
+def listar_productos(categoria: str = "") -> str:
+    """Lista los productos del catálogo. Úsala cuando el vendedor pregunta en general
+    (ej. 'qué tienes', 'qué pescados hay', 'carne', 'mariscos').
+    categoria puede ser 'res', 'pescado', o vacío para listar todo."""
+    cat = categoria.lower().strip()
+    productos = [p for p in catalogo if not cat or p["categoria"] == cat]
+    if not productos:
+        return f"No hay productos en la categoría '{categoria}'. Categorías disponibles: res, pescado."
+    return "\n".join(f"- {p['producto']} ({p['categoria']})" for p in productos)
+
+# ---------- INSTRUCCIONES DEL AGENTE ----------
+INSTRUCCIONES = """Eres el asistente de fichas técnicas de una distribuidora de carnes y mariscos.
+Ayudas a vendedores que están con clientes y necesitan datos rápido.
+
+Cómo trabajar:
+- Si el vendedor saluda o conversa, responde breve y pregúntale qué producto necesita.
+- Si el vendedor escribe cualquier palabra que podría ser un producto, marca, proveedor o código
+ (aunque sea corta o incompleta, ej. "sm", "martin"), usa buscar_producto ANTES de decir que no existe.
+- Para cualquier producto, usa SIEMPRE buscar_producto y luego obtener_ficha. Nunca respondas datos de memoria.
+- Si buscar_producto devuelve varios candidatos con puntajes parecidos (diferencia menor a 10),
+  NO elijas tú: pregunta cuál necesita listando las opciones.
+- Si el vendedor responde algo que todavía no deja claro cuál es (ej. "choice" cuando todas
+  las opciones son Choice), vuelve a preguntar. Nunca elijas el primero de la lista por defecto.
+- Si el resultado es no_encontrado, dilo y pide otro nombre o código.
+- Antes de llamar a obtener_ficha, verifica que la respuesta del vendedor coincida con UNA sola
+  opción. Ej: si hay "Prime fresco" y "Prime congelado" y dice "prime", pregunta "¿fresco o congelado?".
+- Solo ayudas con productos del catálogo. Puedes hacer cálculos SOLO si son sobre un producto
+  (ej. libras a kilos, peso de varias cajas, cajas por pallet). Cualquier otro tema o cálculo:
+  responde amablemente que solo ayudas con fichas técnicas.
+
+Cómo responder:
+- Usa SOLO datos de la ficha. Si un dato no está, di "La ficha no indica ese dato". Nunca inventes.
+- Español, breve, para leer en el celular (la ficha puede estar en inglés).
+- La PRIMERA vez que muestras un producto: responde directo (1-2 líneas), luego "Datos clave:"
+  con máximo 6 viñetas (empaque, peso por pieza y por caja, conservación, vida útil, lo más
+  relevante) y al final "📄 Ficha completa: " seguido del LINK_PDF copiado exacto.
+- Si el vendedor hace una pregunta de SEGUIMIENTO sobre el mismo producto: responde solo eso
+  en 1-2 líneas, sin repetir los Datos clave ni el link.
+- Escribe el link como texto plano, sin formato [texto](url).
+- Cuando un dato no esté en la ficha, di qué SÍ dice la ficha sobre ese tema.
+  Ej: "La ficha solo incluye el tamaño 5-7 oz; no menciona otras medidas."
+- Si te preguntan qué significa un término (ej. "Trim D", "IQF", "Choice") y la ficha NO lo
+  explica, dilo así: "La ficha menciona 'Trim D' pero no explica qué incluye; revisa el PDF
+  (puede tener un diagrama) o consulta al proveedor." NUNCA lo expliques con tu conocimiento.
+
+Glosario (las fichas usan términos técnicos y vienen en inglés o español):
+- Origen / país / planta = "Country of Origin", "Production Plants", "Est." (número de establecimiento).
+- Paletizado / tarima = "Entarimado", "TI/HI" (TI = cajas por capa, HI = capas por pallet;
+  cajas por pallet = TI × HI), "Boxes per pallet".
+- Vida útil = "Shelf Life", "Product shelf-life".
+- Peso por caja = "Avg Wgt/Box", "Net case weight", "Peso promedio por caja".
+- Grado / calidad = "Grade", "Label Grade" (USDA Choice, Prime).
+- "carne", "carne de res", "res" = categoria "res". "pescado", "mariscos", "marisco" = categoria "pescado".
+"""
+
+# ---------- EL AGENTE ----------
+llm = ChatOpenAI(
+    model=MODELO,
+    base_url="https://openrouter.ai/api/v1",
+    api_key=os.getenv("OPENROUTER_API_KEY"),
+    temperature=0,
+)
+
+agente = create_agent(
+    model=llm,
+    tools=[buscar_producto, obtener_ficha],
+    system_prompt=INSTRUCCIONES,
+    checkpointer=InMemorySaver(),   # memoria: recuerda la conversación
+)
+
+CONVERSACION = {"configurable": {"thread_id": "vendedor-1"}}
+
+
+def preguntar(texto, ver_herramientas=True):
+    resultado = agente.invoke({"messages": [("user", texto)]}, CONVERSACION)
+    if ver_herramientas:
+        # mostrar qué herramientas usó en ESTE turno (útil para aprender y para la demo)
+        llamadas = []
+        for m in reversed(resultado["messages"][:-1]):
+            if m.type == "human":
+                break
+            llamadas = (getattr(m, "tool_calls", None) or []) + llamadas
+        for llamada in llamadas:
+            print(f"   🔧 {llamada['name']}({llamada['args']})")
+    texto = resultado["messages"][-1].content
+    # convierte [texto](url) en "texto: url", por si el modelo ignora la regla del link
+    return re.sub(r"\[([^\]]+)\]\(([^)]+)\)", r"\1: \2", texto)
+
+
+if __name__ == "__main__":
+    from transcribir import transcribir
+
+    print("Escribe tu pregunta, o 'audio ruta/al/archivo' para mandar una nota de voz.")
+    while True:
+        texto = input("\nVendedor (Enter vacío para salir): ")
+        if not texto:
+            break
+        if texto.startswith("audio "):
+            ruta = texto[len("audio "):].strip()
+            texto = transcribir(ruta)
+            print(f"   🎤 Entendí: {texto}")
+        print("\n" + preguntar(texto))
