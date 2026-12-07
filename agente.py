@@ -6,6 +6,7 @@ from langchain.agents import create_agent
 from langchain.tools import tool
 from langgraph.checkpoint.memory import InMemorySaver
 import re
+import mlflow
 
 from buscar import buscar_producto as buscar_fuzzy, catalogo
 
@@ -14,6 +15,11 @@ MODELO = "openai/gpt-4.1-mini"
 #MODELO = "openai/gpt-4.1"
 
 load_dotenv()
+
+# Si hay un servidor MLflow configurado, registra cada conversación del agente (trazas)
+if os.getenv("MLFLOW_TRACKING_URI"):
+    mlflow.set_experiment("agente-fichas")
+    mlflow.langchain.autolog()
 
 PRODUCTOS = {p["id"]: p for p in catalogo}
 
