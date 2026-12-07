@@ -117,23 +117,24 @@ agente = create_agent(
     checkpointer=InMemorySaver(),   # memoria: recuerda la conversación
 )
 
-CONVERSACION = {"configurable": {"thread_id": "vendedor-1"}}
+def consultar(texto, session_id="consola"):
+    """Manda una pregunta al agente. Cada session_id tiene su propia memoria."""
+    config = {"configurable": {"thread_id": session_id}}
+    resultado = agente.invoke({"messages": [("user", texto)]}, config)
 
+    # herramientas que usó en ESTE turno
+    llamadas = []
+    for m in reversed(resultado["messages"][:-1]):
+        if m.type == "human":
+            break
+        llamadas = (getattr(m, "tool_calls", None) or []) + llamadas
 
-def preguntar(texto, ver_herramientas=True):
-    resultado = agente.invoke({"messages": [("user", texto)]}, CONVERSACION)
-    if ver_herramientas:
-        # mostrar qué herramientas usó en ESTE turno (útil para aprender y para la demo)
-        llamadas = []
-        for m in reversed(resultado["messages"][:-1]):
-            if m.type == "human":
-                break
-            llamadas = (getattr(m, "tool_calls", None) or []) + llamadas
-        for llamada in llamadas:
-            print(f"   🔧 {llamada['name']}({llamada['args']})")
-    texto = resultado["messages"][-1].content
-    # convierte [texto](url) en "texto: url", por si el modelo ignora la regla del link
-    return re.sub(r"\[([^\]]+)\]\(([^)]+)\)", r"\1: \2", texto)
+    respuesta = resultado["messages"][-1].content
+    respuesta = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", r"\1: \2", respuesta)  # [texto](url) -> texto: url
+    return {
+        "respuesta": respuesta,
+        "herramientas": [f"{l['name']}({l['args']})" for l in llamadas],
+    }
 
 
 if __name__ == "__main__":
@@ -145,7 +146,9 @@ if __name__ == "__main__":
         if not texto:
             break
         if texto.startswith("audio "):
-            ruta = texto[len("audio "):].strip()
-            texto = transcribir(ruta)
+            texto = transcribir(texto[len("audio "):].strip())
             print(f"   🎤 Entendí: {texto}")
-        print("\n" + preguntar(texto))
+        resultado = consultar(texto)
+        for h in resultado["herramientas"]:
+            print(f"   🔧 {h}")
+        print("\n" + resultado["respuesta"])

@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Fichas Técnicas · Asistente de Ventas</title>
+<style>
+  :root {
+    --fondo: #f4f1ec; --tarjeta: #ffffff; --texto: #1f1d1a; --suave: #7a736a;
+    --acento: #9b2c2c; --acento-suave: #f3e3e0; --borde: #e4ddd3;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--fondo);
+         color: var(--texto); height: 100dvh; display: flex; flex-direction: column; }
+  header { background: var(--acento); color: #fff; padding: 14px 18px; }
+  header h1 { font-size: 1.05rem; font-weight: 600; }
+  header p { font-size: .8rem; opacity: .85; margin-top: 2px; }
+  #chat { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 10px;
+          max-width: 760px; width: 100%; margin: 0 auto; }
+  .msg { max-width: 85%; padding: 10px 14px; border-radius: 14px; line-height: 1.45;
+         white-space: pre-wrap; word-wrap: break-word; font-size: .95rem; }
+  .vendedor { align-self: flex-end; background: var(--acento); color: #fff; border-bottom-right-radius: 4px; }
+  .agente { align-self: flex-start; background: var(--tarjeta); border: 1px solid var(--borde);
+            border-bottom-left-radius: 4px; }
+  .agente a { color: var(--acento); font-weight: 600; }
+  .meta { align-self: flex-start; font-size: .75rem; color: var(--suave); padding: 0 6px;
+          font-family: ui-monospace, monospace; }
+  .pensando { align-self: flex-start; color: var(--suave); font-size: .85rem; padding: 4px 8px; }
+  form { display: flex; gap: 8px; padding: 12px; background: var(--tarjeta); border-top: 1px solid var(--borde);
+         max-width: 760px; width: 100%; margin: 0 auto; }
+  input { flex: 1; padding: 12px 14px; border: 1px solid var(--borde); border-radius: 24px;
+          font-size: 1rem; outline: none; background: var(--fondo); }
+  input:focus { border-color: var(--acento); }
+  button { border: none; border-radius: 50%; width: 46px; height: 46px; font-size: 1.2rem; cursor: pointer;
+           background: var(--acento-suave); color: var(--acento); flex-shrink: 0; }
+  button[type=submit] { background: var(--acento); color: #fff; }
+  button:disabled { opacity: .4; cursor: default; }
+  #mic.grabando { background: var(--acento); color: #fff; animation: pulso 1s infinite; }
+  @keyframes pulso { 50% { transform: scale(1.08); } }
+</style>
+</head>
+<body>
+<header>
+  <h1>🥩🐟 Asistente de Fichas Técnicas</h1>
+  <p>Pregunta por un producto escribiendo o con una nota de voz</p>
+</header>
+
+<div id="chat">
+  <div class="msg agente">¡Hola! Pregúntame por cualquier producto del catálogo: pesos, empaque, vida útil, origen… Puedes escribir o presionar 🎤 para hablar.</div>
+</div>
+
+<form id="formulario">
+  <button type="button" id="mic" title="Grabar nota de voz">🎤</button>
+  <input id="entrada" placeholder="Ej: ¿cuánto pesa la caja de entraña?" autocomplete="off">
+  <button type="submit" id="enviar" title="Enviar">➤</button>
+</form>
+
+<script>
+  // Cada pestaña tiene su propia conversación (memoria separada en el agente)
+  const SESSION_ID = "web-" + Math.random().toString(36).slice(2, 10);
+
+  const chat = document.getElementById("chat");
+  const entrada = document.getElementById("entrada");
+  const botonMic = document.getElementById("mic");
+  const botonEnviar = document.getElementById("enviar");
+  let grabadora = null, pedazos = [], grabando = false;
+
+  function escaparHTML(texto) {
+    return texto.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  function agregar(texto, clase, conFormato = false) {
+    const div = document.createElement("div");
+    div.className = clase;
+    let html = escaparHTML(texto);
+    if (conFormato) {
+      html = html
+        .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")                          // **negrita**
+        .replace(/(https?:\/\/[^\s)]+)/g, '<a href="$1" target="_blank">$1</a>');  // links clicables
+    }
+    div.innerHTML = html;
+    chat.appendChild(div);
+    chat.scrollTop = chat.scrollHeight;
+    return div;
+  }
+
+  function ocupado(si) {
+    botonEnviar.disabled = si;
+    botonMic.disabled = si;
+    entrada.disabled = si;
+  }
+
+  function mostrarRespuesta(datos) {
+    if (datos.transcripcion) agregar("🎤 " + datos.transcripcion, "msg vendedor");
+    (datos.herramientas || []).forEach(h => agregar("🔧 " + h, "meta"));
+    agregar(datos.respuesta, "msg agente", true);
+  }
+
+  async function llamar(url, opciones) {
+    const pensando = agregar("Consultando fichas…", "pensando");
+    ocupado(true);
+    try {
+      const r = await fetch(url, opciones);
+      if (!r.ok) throw new Error("Error " + r.status + ": " + await r.text());
+      mostrarRespuesta(await r.json());
+    } catch (e) {
+      agregar("⚠️ " + e.message, "msg agente");
+    } finally {
+      pensando.remove();
+      ocupado(false);
+      entrada.focus();
+    }
+  }
+
+  // ---------- Pregunta por texto ----------
+  document.getElementById("formulario").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const texto = entrada.value.trim();
+    if (!texto) return;
+    agregar(texto, "msg vendedor");
+    entrada.value = "";
+    llamar("/preguntar", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ texto, session_id: SESSION_ID }),
+    });
+  });
+
+  // ---------- Pregunta por voz: clic para grabar, clic otra vez para enviar ----------
+  botonMic.addEventListener("click", async () => {
+    if (!grabando) {
+      try {
+        const microfono = await navigator.mediaDevices.getUserMedia({ audio: true });
+        grabadora = new MediaRecorder(microfono);
+        pedazos = [];
+        grabadora.ondataavailable = (e) => pedazos.push(e.data);
+        grabadora.onstop = () => {
+          microfono.getTracks().forEach(t => t.stop());
+          const tipo = grabadora.mimeType || "audio/webm";
+          const extension = tipo.includes("ogg") ? "ogg" : tipo.includes("mp4") ? "m4a" : "webm";
+          const datos = new FormData();
+          datos.append("archivo", new Blob(pedazos, { type: tipo }), "nota." + extension);
+          datos.append("session_id", SESSION_ID);
+          llamar("/audio", { method: "POST", body: datos });
+        };
+        grabadora.start();
+        grabando = true;
+        botonMic.classList.add("grabando");
+        botonMic.textContent = "⏹";
+        botonMic.title = "Detener y enviar";
+      } catch (e) {
+        agregar("⚠️ No pude acceder al micrófono: " + e.message, "msg agente");
+      }
+    } else {
+      grabando = false;
+      botonMic.classList.remove("grabando");
+      botonMic.textContent = "🎤";
+      botonMic.title = "Grabar nota de voz";
+      grabadora.stop();
+    }
+  });
+</script>
+</body>
+</html>
