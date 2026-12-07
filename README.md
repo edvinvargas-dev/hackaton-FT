@@ -1,91 +1,148 @@
 # Agente de Fichas Técnicas para Vendedores 🥩🐟
 
-Proyecto para el hackatón de la universidad.
+Hackathon · Product Development · Maestría en Ciencia de Datos · Universidad Galileo
 
-**Problema:** cuando un vendedor está con un cliente y necesita un dato de un producto (peso por caja, vida útil, empaque, origen…), tiene que buscar a mano el PDF de la ficha técnica entre muchos archivos de distintos proveedores.
+**Problema:** cuando un vendedor está con un cliente y necesita un dato de un producto (peso por caja, vida útil, empaque, origen, paletizado…), tiene que buscar a mano el PDF de la ficha técnica entre muchos archivos de distintos proveedores, en inglés y en español.
 
-**Solución:** un agente de IA al que el vendedor le pregunta por **texto o nota de voz** y que responde con las especificaciones clave del producto y el link al PDF de la ficha.
+**Solución:** un agente de IA al que el vendedor le pregunta por **texto o nota de voz**, desde el navegador, y que responde con el dato exacto y las especificaciones clave del producto, tomadas **solo** de la ficha técnica.
 
-## Cómo funciona
+---
 
-```
-🎤 Audio ──► Whisper (transcripción) ──► texto
-                                           │
-✍️ Texto ──────────────────────────────────┤
-                                           ▼
-                              Agente LangChain (LLM)
-                       decide qué herramienta usar:
-             ┌──────────────────┼───────────────────┐
-             ▼                  ▼                   ▼
-     buscar_producto      obtener_ficha      listar_productos
-   (búsqueda difusa en   (texto completo de  (por categoría:
-    catalogo.json)        la ficha + link)    res / pescado)
-                                           │
-                                           ▼
-                 Respuesta: dato pedido + datos clave + 📄 link al PDF
+## 🚀 Cómo levantarlo (un solo comando)
+
+**Requisitos:** [Docker Desktop](https://www.docker.com/products/docker-desktop/) y una API key de [OpenRouter](https://openrouter.ai/keys).
+
+```bash
+git clone https://github.com/edvinvargas-dev/hackaton-FT.git
+cd hackaton-FT
+cp .env.example .env          # luego abre .env y pon tu OPENROUTER_API_KEY
+docker compose up -d --build
 ```
 
-## Qué hace bien
+Cuando termine (la primera vez tarda unos minutos):
 
-- **Tolera errores de escritura y de pronunciación**: "entrana", "short rip", "panmei", "Kulot" → encuentra el producto correcto.
+| Qué | Dónde |
+|---|---|
+| 💬 App del vendedor (texto y voz) | http://localhost:8000 |
+| 📚 Documentación de la API | http://localhost:8000/docs |
+| 📊 MLflow (trazas del agente) | http://localhost:5000 |
+
+Para apagar todo: `docker compose down`
+
+---
+
+## 🏗️ Arquitectura
+
+```
+                        docker compose up
+┌──────────────────────────────────────────────────────────────────┐
+│                                                                  │
+│  Navegador ──► FastAPI (imagen propia) ──► Agente LangChain      │
+│  (texto / 🎤)        │                         │                 │
+│                      │                         ├─ buscar_producto │
+│                      │                         ├─ obtener_ficha   │
+│                      │                         └─ listar_productos│
+│                      │                         │                 │
+│                      │                  trazas ▼                 │
+│                      │                     MLflow (imagen oficial)│
+└──────────────────────┼─────────────────────────┼─────────────────┘
+                       ▼                         ▼
+              OpenRouter: Whisper         OpenRouter: LLM
+              (voz → texto)               (razonamiento del agente)
+```
+
+**Flujo de una pregunta:**
+1. El vendedor escribe o graba una nota de voz en el navegador.
+2. Si es audio: `ffmpeg` lo convierte y **Whisper** (vía OpenRouter) lo transcribe, con una lista de vocabulario para nombres como *Coulotte*, *Brisket* o *Swai*.
+3. El **agente de LangChain** decide qué herramienta usar:
+   - `buscar_producto`: búsqueda difusa (`rapidfuzz`) en el catálogo; tolera errores de escritura y de pronunciación.
+   - `obtener_ficha`: entrega al modelo el texto completo de la ficha técnica.
+   - `listar_productos`: muestra el catálogo por categoría (res / pescado).
+4. El modelo responde **solo con datos de la ficha**. Cada paso queda registrado en **MLflow**.
+
+---
+
+## ✨ Qué hace bien
+
+- **Tolera errores**: "entrana", "short rip", "panmei", "Kulot" → encuentra el producto correcto.
 - **Pregunta cuando hay ambigüedad**: si el vendedor dice "short rib" y hay 3 versiones (Choice, Prime fresco, Prime congelado), pregunta cuál.
-- **Recuerda la conversación**: "¿y cuánto dura?" se refiere al producto del que se estaba hablando.
-- **No inventa**: responde solo con datos de la ficha. Si un dato no está, lo dice. Si el vendedor insiste con un dato falso, se mantiene en lo que dice la ficha.
+- **Recuerda la conversación**: "¿y cuánto dura?" se refiere al producto del que se estaba hablando. Cada pestaña del navegador tiene su propia memoria (`session_id`).
+- **No inventa**: si un dato no está en la ficha, lo dice. Si el vendedor insiste con un dato falso ("¿no eran 2 años?"), se mantiene en lo que dice la ficha.
 - **Se queda en su tema**: no responde preguntas fuera de las fichas técnicas.
-- **Entiende el "idioma de ficha técnica"**: TI/HI (cajas por capa × capas por pallet), Production Plants, Shelf Life, etc., y responde en español aunque la ficha esté en inglés.
+- **Entiende el "idioma de ficha técnica"**: TI/HI (cajas por capa × capas por pallet), *Production Plants*, *Shelf Life*, *PC per package*… y responde en español aunque la ficha esté en inglés.
 
-## Estructura del proyecto
+---
+
+## 🔌 Endpoints de la API
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| `GET` | `/` | Página web del vendedor |
+| `POST` | `/preguntar` | Pregunta por texto. Body: `{"texto": "...", "session_id": "..."}` |
+| `POST` | `/audio` | Pregunta por nota de voz (multipart: `archivo`, `session_id`) |
+| `GET` | `/productos` | Catálogo completo. Filtro opcional: `?categoria=res` o `?categoria=pescado` |
+| `GET` | `/health` | Estado del servicio |
+
+Documentación interactiva en **http://localhost:8000/docs**.
+
+---
+
+## 📁 Estructura del proyecto
 
 | Archivo | Qué hace |
 |---|---|
+| `api.py` | API con FastAPI: endpoints y página web |
+| `agente.py` | El agente: herramientas, instrucciones, memoria y trazas de MLflow |
+| `buscar.py` | Búsqueda difusa de productos con `rapidfuzz` |
+| `transcribir.py` | Notas de voz → texto (ffmpeg + Whisper vía OpenRouter) |
+| `catalogo.json` | Productos con sinónimos, proveedor, categoría y link al PDF |
+| `static/index.html` | Interfaz web (chat con texto y micrófono) |
 | `fichas/` | PDFs de las fichas técnicas (16 productos: Swift, San Martín, Blumar, Panamei) |
 | `textos/` | Texto extraído de cada PDF |
 | `extraer.py` | Extrae el texto de los PDFs con `pdfplumber` |
-| `renombrar.py` | Normaliza los nombres de los PDFs (sin espacios, tildes ni mayúsculas) |
-| `catalogo.json` | Lista de productos con sinónimos, proveedor, categoría y link al PDF |
-| `buscar.py` | Búsqueda difusa de productos con `rapidfuzz` |
-| `transcribir.py` | Convierte notas de voz a texto (ffmpeg + Whisper vía OpenRouter) |
-| `agente.py` | El agente: herramientas, instrucciones, memoria y bucle de conversación |
+| `renombrar.py` | Normaliza los nombres de los PDFs |
+| `Dockerfile` | Imagen propia de la API (Python + ffmpeg) |
+| `docker-compose.yml` | Levanta la API y MLflow con un solo comando |
+| `.env.example` | Variables de entorno necesarias (sin claves reales) |
 
-## Cómo correrlo
+---
 
-Requisitos: Python 3, `ffmpeg` y una API key de [OpenRouter](https://openrouter.ai).
+## 🧑‍💻 Desarrollo sin Docker (opcional)
 
 ```bash
-# 1. Entorno virtual
 python3 -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
 sudo apt install -y ffmpeg
 
-# 2. API key: crear un archivo .env con esta línea
-OPENROUTER_API_KEY=sk-or-...
-
-# 3. Extraer el texto de las fichas (solo la primera vez)
-python extraer.py
-
-# 4. Conversar con el agente
-python agente.py
+python extraer.py              # solo si agregas fichas nuevas a fichas/
+uvicorn api:app --reload       # app en http://localhost:8000
+python agente.py               # o conversar desde la terminal
 ```
 
-Dentro del agente puedes escribir preguntas o mandar un audio:
+---
 
-```
-Vendedor: cuanto pesa la caja de entraña
-Vendedor: audio audios/prueba1.m4a
-```
+## 🧰 Herramientas del curso
 
-## Estado del proyecto
+| Herramienta | Para qué la usamos |
+|---|---|
+| **FastAPI** | Exponer el agente como API documentada |
+| **Docker / Compose** | Imagen propia de la API + MLflow oficial, todo con un comando |
+| **LangChain** | Agente con 3 herramientas, memoria por sesión e instrucciones |
+| **OpenRouter** | Acceso al LLM y a Whisper con una sola clave |
+| **MLflow** | Trazas de cada conversación (herramientas usadas, latencia, tokens) y comparación de modelos |
+| **Git / GitHub** | Control de versiones con ramas y Pull Requests |
 
-- [x] Extracción de texto de las fichas
-- [x] Catálogo y búsqueda difusa
+---
+
+## 📌 Estado del proyecto
+
+- [x] Extracción de texto de las fichas y catálogo con búsqueda difusa
 - [x] Agente con herramientas, memoria y reglas anti-alucinación
 - [x] Notas de voz (Whisper)
-- [ ] Bot de Telegram (para usarlo desde el celular)
-- [ ] Links públicos a los PDFs en Google Drive
-- [ ] Docker Compose
-- [ ] Pitch y demo
-
-## Tecnologías
-
-Python · LangChain · OpenRouter (GPT-4.1 / GPT-4o-mini, Whisper) · rapidfuzz · pdfplumber · ffmpeg
+- [x] API con FastAPI e interfaz web
+- [x] Docker Compose (API + MLflow)
+- [x] Trazas del agente en MLflow
+- [ ] Links directos a los PDFs de las fichas
+- [ ] Evaluación y comparación de modelos en MLflow (calidad, latencia, costo)
+- [ ] Licencia y repositorio público
