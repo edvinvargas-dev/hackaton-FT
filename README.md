@@ -29,6 +29,13 @@ Cuando termine (la primera vez tarda unos minutos):
 
 Para apagar todo: `docker compose down`
 
+### Variables de entorno (`.env`)
+
+| Variable | Obligatoria | Para qué |
+|---|---|---|
+| `OPENROUTER_API_KEY` | ✅ | Llave de OpenRouter (LLM y Whisper) |
+| `BASE_URL` | No | Dirección con la que se arman los links a los PDFs. Por defecto `http://localhost:8000`. Si la app se abre desde otro dispositivo de la red (ej. un celular), poner la IP de la computadora: `http://192.168.1.50:8000` |
+
 ---
 
 ## 🏗️ Arquitectura
@@ -70,7 +77,7 @@ Para apagar todo: `docker compose down`
 - **No inventa**: si un dato no está en la ficha, lo dice. Si el vendedor insiste con un dato falso ("¿no eran 2 años?"), se mantiene en lo que dice la ficha.
 - **Se queda en su tema**: no responde preguntas fuera de las fichas técnicas.
 - **Entiende el "idioma de ficha técnica"**: TI/HI (cajas por capa × capas por pallet), *Production Plants*, *Shelf Life*, *PC per package*… y responde en español aunque la ficha esté en inglés.
-
+- **Link directo a la ficha**: cada respuesta termina con un link al PDF original, servido por la propia API, para que el vendedor pueda verlo o reenviarlo al cliente.
 ---
 
 ## 🔌 Endpoints de la API
@@ -82,6 +89,7 @@ Para apagar todo: `docker compose down`
 | `POST` | `/audio` | Pregunta por nota de voz (multipart: `archivo`, `session_id`) |
 | `GET` | `/productos` | Catálogo completo. Filtro opcional: `?categoria=res` o `?categoria=pescado` |
 | `GET` | `/health` | Estado del servicio |
+| `GET` | `/fichas/{archivo}.pdf` | PDF original de la ficha técnica (el link que da el agente) |
 
 Documentación interactiva en **http://localhost:8000/docs**.
 
@@ -143,6 +151,6 @@ python agente.py               # o conversar desde la terminal
 - [x] API con FastAPI e interfaz web
 - [x] Docker Compose (API + MLflow)
 - [x] Trazas del agente en MLflow
-- [ ] Links directos a los PDFs de las fichas
+- [x] Links directos a los PDFs de las fichas
 - [ ] Evaluación y comparación de modelos en MLflow (calidad, latencia, costo)
 - [ ] Licencia y repositorio público
