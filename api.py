@@ -5,8 +5,9 @@ from fastapi import FastAPI, File, Form, UploadFile
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
-from agente import consultar, catalogo
+from agente import consultar, catalogo, link_pdf
 from transcribir import transcribir
+from fastapi.staticfiles import StaticFiles
 
 app = FastAPI(
     title="Agente de Fichas Técnicas",
@@ -14,6 +15,8 @@ app = FastAPI(
     version="1.0.0",
 )
 
+# Sirve los PDFs de las fichas: /fichas/nombre_del_archivo.pdf
+app.mount("/fichas", StaticFiles(directory="fichas"), name="fichas")
 
 # ---------- MODELOS DE DATOS (lo que entra y sale de la API) ----------
 class Pregunta(BaseModel):
@@ -39,7 +42,7 @@ def productos(categoria: str | None = None):
     """Lista el catálogo. Filtro opcional: ?categoria=res o ?categoria=pescado"""
     return [
         {"id": p["id"], "producto": p["producto"], "proveedor": p["proveedor"],
-         "categoria": p["categoria"], "url_pdf": p["url_pdf"]}
+         "categoria": p["categoria"], "url_pdf": link_pdf(p)}
         for p in catalogo
         if categoria is None or p["categoria"] == categoria
     ]

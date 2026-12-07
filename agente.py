@@ -26,6 +26,15 @@ PRODUCTOS = {p["id"]: p for p in catalogo}
 # ---------- HERRAMIENTAS ----------
 # El docstring (texto entre """) es lo que el LLM lee para decidir cuándo usar cada herramienta.
 
+BASE_URL = os.getenv("BASE_URL", "http://localhost:8000")
+
+
+def link_pdf(p):
+    """Link al PDF de la ficha: usa url_pdf si es un link real; si no, el que sirve nuestra API."""
+    if p["url_pdf"].startswith("http"):
+        return p["url_pdf"]
+    return f"{BASE_URL}/fichas/{p['archivo']}"
+
 @tool
 def buscar_producto(consulta: str) -> str:
     """Busca un producto ESPECÍFICO por su nombre, marca o código (ej. 'entraña', 'short rib prime').
@@ -51,7 +60,7 @@ def obtener_ficha(id_producto: str) -> str:
     ruta_txt = Path("textos") / (Path(p["archivo"]).stem + ".txt")
     texto = ruta_txt.read_text(encoding="utf-8")
     return (f"PRODUCTO: {p['producto']}\nPROVEEDOR: {p['proveedor']}\n"
-            f"LINK_PDF: {p['url_pdf']}\n\nFICHA TÉCNICA:\n{texto}")
+            f"LINK_PDF: {link_pdf(p)}\n\nFICHA TÉCNICA:\n{texto}")
 
 @tool
 def listar_productos(categoria: str = "") -> str:
