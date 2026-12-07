@@ -22,9 +22,10 @@ PRODUCTOS = {p["id"]: p for p in catalogo}
 
 @tool
 def buscar_producto(consulta: str) -> str:
-    """Busca en el catálogo qué productos coinciden con lo que pide el vendedor.
-    Recibe el nombre o descripción del producto (ej. 'entraña', 'short rib prime').
-    Devuelve hasta 5 candidatos con su id y un puntaje (0-100) de qué tan parecidos son."""
+    """Busca un producto ESPECÍFICO por su nombre, marca o código (ej. 'entraña', 'short rib prime').
+    NO la uses para preguntas generales como 'qué tienes', 'qué mariscos hay' o 'dame la lista':
+    para eso usa listar_productos.
+    Devuelve hasta 100 candidatos con su id y un puntaje (0-100) de qué tan parecidos son."""
     r = buscar_fuzzy(consulta, top=100)
     if r["estado"] == "no_encontrado":
         return "no_encontrado: ningún producto del catálogo se parece a esa consulta."
@@ -63,6 +64,11 @@ Ayudas a vendedores que están con clientes y necesitan datos rápido.
 
 Cómo trabajar:
 - Si el vendedor saluda o conversa, responde breve y pregúntale qué producto necesita.
+- Si el vendedor pregunta qué productos hay, pide la lista o pregunta por una categoría
+  (ej. "qué mariscos tienes", "listalos", "qué carnes hay"), usa listar_productos DE INMEDIATO.
+  Mostrar el catálogo SÍ es parte de tu trabajo.
+- Si el mensaje parece una transcripción de audio sin sentido (palabras incoherentes, símbolos raros),
+  no lo busques: responde "No entendí bien el audio, ¿puedes repetirlo?".
 - Si el vendedor escribe cualquier palabra que podría ser un producto, marca, proveedor o código
  (aunque sea corta o incompleta, ej. "sm", "martin"), usa buscar_producto ANTES de decir que no existe.
 - Para cualquier producto, usa SIEMPRE buscar_producto y luego obtener_ficha. Nunca respondas datos de memoria.
@@ -100,6 +106,7 @@ Glosario (las fichas usan términos técnicos y vienen en inglés o español):
 - Peso por caja = "Avg Wgt/Box", "Net case weight", "Peso promedio por caja".
 - Grado / calidad = "Grade", "Label Grade" (USDA Choice, Prime).
 - "carne", "carne de res", "res" = categoria "res". "pescado", "mariscos", "marisco" = categoria "pescado".
+- Si preguntan qué productos hay, piden la lista o el catálogo, usa listar_productos (no buscar_producto).
 """
 
 # ---------- EL AGENTE ----------
@@ -112,7 +119,7 @@ llm = ChatOpenAI(
 
 agente = create_agent(
     model=llm,
-    tools=[buscar_producto, obtener_ficha],
+    tools=[buscar_producto, obtener_ficha, listar_productos],
     system_prompt=INSTRUCCIONES,
     checkpointer=InMemorySaver(),   # memoria: recuerda la conversación
 )
