@@ -1,14 +1,16 @@
 import os
+from typing import TypedDict
 from dotenv import load_dotenv
 from langchain_openai import ChatOpenAI
 from langchain.agents import create_agent
+from langchain.agents.middleware import ModelRequest, dynamic_prompt
 from langchain.agents.structured_output import ToolStrategy
 from langchain.tools import ToolRuntime, tool
 from langgraph.checkpoint.memory import InMemorySaver
 import re
 import mlflow
 
-from buscar import MARGEN_DUDA, buscar_producto as buscar_fuzzy, catalogo, normalizar
+from buscar import MARGEN_DUDA, UMBRAL_MINIMO, buscar_producto as buscar_fuzzy, catalogo, normalizar
 from evidencia import RespuestaDocumentada, leer_ficha, resolver_evidencias
 
 #MODELO = "openai/gpt-4o-mini"
@@ -41,35 +43,40 @@ def variantes_ambiguas(texto):
     """Detecta un nombre o sinónimo del catálogo que coincide con varias variantes."""
     consulta = normalizar(texto)
     resultado = buscar_fuzzy(consulta, top=len(catalogo))
+    candidatos = candidatos_ambiguos(resultado)
+    for candidato in candidatos:
+        producto = PRODUCTOS[candidato["id"]]
+        if any(normalizar(nombre) == consulta for nombre in producto["sinonimos"] + [producto["producto"]]):
+            return candidatos
+    return []
+
+
+def candidatos_ambiguos(resultado):
     if resultado["estado"] != "ambiguo":
         return []
     mejor = resultado["candidatos"][0]["puntaje"]
     candidatos = [
         candidato for candidato in resultado["candidatos"]
-        if mejor - candidato["puntaje"] < MARGEN_DUDA
+        if candidato["puntaje"] >= UMBRAL_MINIMO and mejor - candidato["puntaje"] < MARGEN_DUDA
     ]
-    for candidato in candidatos:
-        producto = PRODUCTOS[candidato["id"]]
-        if any(normalizar(nombre) == consulta for nombre in producto["sinonimos"] + [producto["producto"]]):
-            return [opcion["producto"] for opcion in candidatos]
-    return []
+    return candidatos if len(candidatos) > 1 else []
 
 
-@tool
-def buscar_producto(consulta: str) -> str:
+@tool(response_format="content_and_artifact")
+def buscar_producto(consulta: str) -> tuple[str, list[dict]]:
     """Busca un producto ESPECÍFICO por su nombre, marca o código (ej. 'entraña', 'short rib prime').
     NO la uses para preguntas generales como 'qué tienes', 'qué mariscos hay' o 'dame la lista':
     para eso usa listar_productos.
     Devuelve hasta 100 candidatos con su id y un puntaje (0-100) de qué tan parecidos son."""
     r = buscar_fuzzy(consulta, top=100)
     if r["estado"] == "no_encontrado":
-        return "no_encontrado: ningún producto del catálogo se parece a esa consulta."
+        return "no_encontrado: ningún producto del catálogo se parece a esa consulta.", []
     lineas = [f"{r['estado']}: candidatos (de más a menos parecido):"]
     if r["estado"] == "ambiguo":
         lineas.append("Pide que el vendedor elija una de las opciones empatadas antes de leer la ficha.")
     for c in r["candidatos"]:
         lineas.append(f"- id={c['id']} | {c['producto']} | puntaje={c['puntaje']}")
-    return "\n".join(lineas)
+    return "\n".join(lineas), candidatos_ambiguos(r)
 
 
 @tool(response_format="content_and_artifact")
@@ -79,7 +86,7 @@ def obtener_ficha(id_producto: str, runtime: ToolRuntime) -> tuple[str, dict | N
     consulta = next(m.content for m in reversed(runtime.state["messages"]) if m.type == "human")
     opciones = variantes_ambiguas(consulta)
     if opciones:
-        return "El vendedor debe elegir una variante: " + ", ".join(opciones), None
+        return "El vendedor debe elegir una variante: " + ", ".join(opcion["producto"] for opcion in opciones), None
     p = PRODUCTOS.get(id_producto)
     if p is None:
         return f"No existe el id '{id_producto}'. Usa buscar_producto primero.", None
@@ -185,24 +192,45 @@ llm = ChatOpenAI(
     temperature=0,
 )
 
+class ContextoConsulta(TypedDict, total=False):
+    id_producto: str
+
+
+@dynamic_prompt
+def instrucciones_segun_seleccion(request: ModelRequest) -> str:
+    contexto = request.runtime.context or {}
+    producto = PRODUCTOS.get(contexto.get("id_producto"))
+    if producto is None:
+        return INSTRUCCIONES
+    return (
+        INSTRUCCIONES + "\nEl vendedor seleccionó en la interfaz la ficha de "
+        f"{producto['producto']} (id={producto['id']}). Si la pregunta se refiere a esa selección "
+        "o es un seguimiento sin otro producto explícito, llama a obtener_ficha con ese id exacto. "
+        "Si nombra otro producto explícitamente, sigue el flujo habitual de búsqueda."
+    )
+
+
 agente = create_agent(
     model=llm,
     tools=[buscar_producto, obtener_ficha, listar_productos],
-    system_prompt=INSTRUCCIONES,
+    context_schema=ContextoConsulta,
+    middleware=[instrucciones_segun_seleccion],
     checkpointer=InMemorySaver(),   # memoria: recuerda la conversación
     response_format=ToolStrategy(RespuestaDocumentada),
 )
 
-def consultar(texto, session_id="consola"):
+def consultar(texto, session_id="consola", *, id_producto=None):
     """Manda una pregunta al agente. Cada session_id tiene su propia memoria."""
     config = {"configurable": {"thread_id": session_id}}
-    resultado = agente.invoke({"messages": [("user", texto)]}, config)
+    contexto = {"id_producto": id_producto} if id_producto else None
+    resultado = agente.invoke({"messages": [("user", texto)]}, config, context=contexto)
 
     documentada = resultado["structured_response"]
     mensajes = resultado["messages"]
     inicio_turno = next(i for i in reversed(range(len(mensajes))) if mensajes[i].type == "human")
     llamadas = []
     fichas = {}
+    opciones_busqueda = []
     for m in mensajes[inicio_turno + 1:]:
         llamadas.extend(
             llamada for llamada in getattr(m, "tool_calls", [])
@@ -210,14 +238,17 @@ def consultar(texto, session_id="consola"):
         )
         if m.type == "tool" and m.name == "obtener_ficha" and m.artifact:
             fichas[m.artifact["id_producto"]] = m.artifact
+        if m.type == "tool" and m.name == "buscar_producto":
+            opciones_busqueda = m.artifact or []
     herramientas = [f"{llamada['name']}({llamada['args']})" for llamada in llamadas]
-    opciones = variantes_ambiguas(texto)
+    opciones = variantes_ambiguas(texto) or (opciones_busqueda if not fichas else [])
     if opciones:
-        lista = "\n".join(f"- {opcion}" for opcion in opciones)
+        lista = "\n".join(f"- {opcion['producto']}" for opcion in opciones)
         return {
             "respuesta": f"Encontré estas variantes. ¿Cuál necesitas?\n\n{lista}",
             "herramientas": herramientas,
             "evidencias": [],
+            "opciones": opciones,
         }
 
     ficha_anterior = next(
@@ -226,7 +257,7 @@ def consultar(texto, session_id="consola"):
         None,
     )
     consulta_normalizada = normalizar(texto)
-    if ficha_anterior is None and fichas and consulta_normalizada.startswith("y "):
+    if ficha_anterior is None and id_producto is None and fichas and consulta_normalizada.startswith("y "):
         # Un seguimiento en una sesión nueva no hereda un producto.
         consulta_completa = f" {consulta_normalizada} "
         if not any(

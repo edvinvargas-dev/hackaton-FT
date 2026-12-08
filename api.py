@@ -1,12 +1,13 @@
 from pathlib import Path
 import tempfile
 
-from fastapi import FastAPI, File, Form, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
-from agente import consultar, catalogo, link_pdf
+from agente import PRODUCTOS, consultar, catalogo, link_pdf
 from evidencia import Evidencia
+from fichas_tecnicas import FichaComparable, OpcionFicha, ficha_comparable
 from transcribir import transcribir
 from fastapi.staticfiles import StaticFiles
 
@@ -23,6 +24,7 @@ app.mount("/fichas", StaticFiles(directory="fichas"), name="fichas")
 class Pregunta(BaseModel):
     texto: str
     session_id: str = "demo"   # cada vendedor/pestaña tiene su propia conversación
+    id_producto: str | None = None
 
 
 class Respuesta(BaseModel):
@@ -30,6 +32,18 @@ class Respuesta(BaseModel):
     herramientas: list[str] = []          # qué herramientas usó el agente
     transcripcion: str | None = None      # solo cuando la pregunta llegó por audio
     evidencias: list[Evidencia] = Field(default_factory=list)
+    opciones: list[OpcionFicha] = Field(default_factory=list)
+
+
+class SeleccionComparacion(BaseModel):
+    ids: list[str] = Field(min_length=2, max_length=2)
+
+
+def producto_del_catalogo(id_producto: str):
+    producto = PRODUCTOS.get(id_producto)
+    if producto is None:
+        raise HTTPException(status_code=404, detail="Producto no encontrado")
+    return producto
 
 
 # ---------- ENDPOINTS ----------
@@ -53,20 +67,38 @@ def productos(categoria: str | None = None):
 @app.post("/preguntar", response_model=Respuesta)
 def preguntar(pregunta: Pregunta):
     """Pregunta por texto al agente."""
-    resultado = consultar(pregunta.texto, pregunta.session_id)
+    if pregunta.id_producto is not None:
+        producto_del_catalogo(pregunta.id_producto)
+    resultado = consultar(pregunta.texto, pregunta.session_id, id_producto=pregunta.id_producto)
     return Respuesta(**resultado)
 
 
 @app.post("/audio", response_model=Respuesta)
-def audio(archivo: UploadFile = File(...), session_id: str = Form("demo")):
+def audio(archivo: UploadFile = File(...), session_id: str = Form("demo"), id_producto: str | None = Form(None)):
     """Pregunta por nota de voz (mp3, wav, m4a, ogg, webm...). Se transcribe y se pasa al agente."""
+    if id_producto is not None:
+        producto_del_catalogo(id_producto)
     sufijo = Path(archivo.filename or "audio.webm").suffix or ".webm"
     with tempfile.TemporaryDirectory() as carpeta:          # carpeta temporal que se borra sola
         ruta = Path(carpeta) / f"audio{sufijo}"
         ruta.write_bytes(archivo.file.read())
         texto = transcribir(ruta)
-    resultado = consultar(texto, session_id)
+    resultado = consultar(texto, session_id, id_producto=id_producto)
     return Respuesta(**resultado, transcripcion=texto)
+
+
+@app.get("/productos/{id_producto}/ficha", response_model=FichaComparable)
+def resumen_ficha(id_producto: str):
+    producto = producto_del_catalogo(id_producto)
+    return ficha_comparable(producto, link_pdf(producto))
+
+
+@app.post("/comparar", response_model=list[FichaComparable])
+def comparar_fichas(seleccion: SeleccionComparacion):
+    if len(set(seleccion.ids)) != 2:
+        raise HTTPException(status_code=422, detail="Selecciona dos productos distintos")
+    productos = [producto_del_catalogo(id_producto) for id_producto in seleccion.ids]
+    return [ficha_comparable(producto, link_pdf(producto)) for producto in productos]
 
 
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)

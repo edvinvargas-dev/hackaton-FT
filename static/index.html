@@ -70,6 +70,7 @@
                 min-height: 67px; padding: 12px clamp(20px, 4vw, 56px); border-bottom: 1px solid var(--borde);
                 background: var(--papel); }
   .encabezado h2 { margin: 0; font-size: .94rem; font-weight: 680; }
+  .acciones-conversacion { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
   .nueva { padding: 6px 10px; border: 1px solid var(--borde); border-radius: 7px; color: var(--verde);
            text-decoration: none; font-size: .8rem; font-weight: 650; background: var(--papel); }
   .nueva:hover { background: var(--verde-claro); }
@@ -137,6 +138,43 @@
   .herramientas { color: var(--tenue); font-size: .78rem; }
   .herramientas summary { width: fit-content; cursor: pointer; }
   .herramientas ul { margin: 5px 0 0; padding-left: 20px; overflow-wrap: anywhere; }
+  .panel-fichas { padding: 16px; background: var(--papel); border: 1px solid var(--borde); border-radius: 14px; }
+  .panel-fichas h2 { margin: 0 0 10px; color: var(--verde); font-size: 1rem; }
+  .panel-fichas p { margin: 0 0 12px; color: var(--tenue); font-size: .86rem; }
+  .opciones-fichas, .selectores-fichas {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 10px;
+  }
+  .opcion-ficha { display: flex; flex-direction: column; gap: 9px; align-items: flex-start;
+                  padding: 12px; border: 1px solid var(--borde); border-radius: 9px; background: var(--lienzo); }
+  .opcion-ficha:has(:checked) { border-color: #7f9b87; background: var(--verde-claro); }
+  .opcion-ficha h3 { flex: 1; margin: 0; font-size: .89rem; }
+  .opcion-ficha label { display: flex; align-items: center; gap: 7px; font-size: .8rem; cursor: pointer; }
+  .opcion-ficha input { width: 16px; height: 16px; margin: 0; accent-color: var(--verde); }
+  .panel-fichas .boton-comparar { margin-top: 12px; }
+  .selectores-fichas label { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: .85rem; }
+  .selectores-fichas select { width: 100%; min-height: 39px; padding: 6px; font: inherit; color: var(--tinta);
+                             background: var(--papel); border: 1px solid #aebdad; border-radius: 7px; }
+  .tabla-fichas { overflow-x: auto; }
+  .tabla-fichas table { width: 100%; min-width: 450px; table-layout: fixed; border-collapse: collapse; font-size: .85rem; }
+  .tabla-fichas :is(th, td) { vertical-align: top; text-align: left; padding: 10px; border: 1px solid var(--borde);
+                             overflow-wrap: anywhere; }
+  .tabla-fichas th:first-child { width: 23%; }
+  .tabla-fichas thead th { color: var(--verde); background: var(--verde-claro); }
+  .tabla-fichas tbody th { background: var(--lienzo); font-weight: 650; }
+  .tabla-fichas thead .nueva { display: block; width: fit-content; margin-top: 7px; white-space: normal; }
+  .datos-ficha { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+  .datos-ficha li { display: flex; flex-wrap: wrap; gap: 3px 8px; align-items: baseline; }
+  .fuente-ficha { color: var(--verde); font-size: .79rem; font-weight: 650; }
+  .sin-dato { color: var(--tenue); }
+  .resumen-ficha { display: grid; grid-template-columns: minmax(90px, 1fr) 2fr; gap: 8px 12px;
+                   margin: 12px 0 0; font-size: .87rem; }
+  .resumen-ficha dt { color: var(--verde); font-weight: 670; }
+  .resumen-ficha dd { margin: 0; }
+  .producto-activo { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 8px;
+                     padding: 5px 9px; border-radius: 8px; background: var(--verde-claro);
+                     color: var(--verde); font-size: .82rem; }
+  .producto-activo button { margin-left: auto; background: none; border: none; color: var(--verde);
+                             text-decoration: underline; }
 
   .pie { padding: 14px clamp(20px, 4vw, 44px) 15px; background: var(--lienzo); border-top: 1px solid var(--borde); }
   .formulario { max-width: calc(var(--ancho-chat) - 88px); margin: 0 auto; }
@@ -215,7 +253,10 @@
   <main class="principal" aria-labelledby="titulo-conversacion">
     <header class="encabezado">
       <h2 id="titulo-conversacion">Conversación</h2>
-      <a class="nueva" id="nueva" href="/" hidden>Nueva conversación</a>
+      <div class="acciones-conversacion">
+        <button type="button" class="nueva" id="abrir-comparador">Comparar fichas</button>
+        <a class="nueva" id="nueva" href="/" hidden>Nueva conversación</a>
+      </div>
     </header>
 
     <div id="historial" class="historial">
@@ -237,6 +278,10 @@
     <footer class="pie">
       <form id="formulario" class="formulario">
         <p id="aviso" class="aviso" role="alert" hidden></p>
+        <div id="producto-activo" class="producto-activo" hidden>
+          <span id="producto-activo-nombre"></span>
+          <button type="button" id="quitar-producto">Quitar selección</button>
+        </div>
         <div class="compositor">
           <label class="solo-lectores" for="entrada">Pregunta sobre un producto</label>
           <textarea id="entrada" rows="2" placeholder="Escribe una pregunta sobre un producto…" aria-describedby="estado"></textarea>
@@ -262,6 +307,10 @@
   const historial = document.getElementById("historial");
   const chat = document.getElementById("chat");
   const nueva = document.getElementById("nueva");
+  const botonComparar = document.getElementById("abrir-comparador");
+  const contexto = document.getElementById("producto-activo");
+  const nombreActivo = document.getElementById("producto-activo-nombre");
+  const quitarProducto = document.getElementById("quitar-producto");
   const entrada = document.getElementById("entrada");
   const botonMic = document.getElementById("mic");
   const etiquetaMic = document.getElementById("etiqueta-mic");
@@ -275,9 +324,13 @@
     grabando: "Grabando. Pulsa Detener y enviar al terminar.",
     consulta: "Consultando las fichas técnicas…",
     audio: "Procesando la nota de voz…",
+    catalogo: "Abriendo el catálogo…",
+    ficha: "Leyendo la ficha seleccionada…",
+    comparacion: "Preparando la comparación…",
   };
   let actividad = "listo";
   let grabadora = null;
+  let productoActivo = null;
 
   function actualizarControles(siguiente = actividad) {
     actividad = siguiente;
@@ -294,6 +347,10 @@
     estado.dataset.grabando = String(grabando);
     bienvenida.hidden = chat.childElementCount > 0;
     nueva.hidden = !listo || !chat.childElementCount;
+    botonComparar.disabled = !listo;
+    quitarProducto.disabled = !listo;
+    contexto.hidden = !productoActivo;
+    if (productoActivo) nombreActivo.textContent = "Próxima pregunta sobre " + productoActivo.producto;
   }
 
   function mostrarAviso(texto = "") {
@@ -364,13 +421,13 @@
       ? "Evidencia de la ficha técnica" : "Ficha técnica consultada";
     seccion.append(titulo);
     for (const evidencia of evidencias) {
-      let url;
+      let enlace;
       try {
-        url = new URL(evidencia.url_pdf, window.location.href);
+        const etiqueta = evidencia.pagina ? "Abrir PDF · página " + evidencia.pagina : "Abrir PDF completo";
+        enlace = enlaceFicha(evidencia.url_pdf, etiqueta);
       } catch {
         continue;
       }
-      if (!["http:", "https:"].includes(url.protocol)) continue;
 
       const tarjeta = document.createElement("article");
       tarjeta.className = "evidencia";
@@ -382,11 +439,6 @@
         extracto.textContent = evidencia.extracto;
         tarjeta.append(extracto);
       }
-      const enlace = document.createElement("a");
-      enlace.href = url.href;
-      enlace.target = "_blank";
-      enlace.rel = "noopener";
-      enlace.textContent = evidencia.pagina ? "Abrir PDF · página " + evidencia.pagina : "Abrir PDF completo";
       const icono = document.createElement("span");
       icono.setAttribute("aria-hidden", "true");
       icono.textContent = "↗";
@@ -413,6 +465,216 @@
     turno.append(detalles);
   }
 
+  function panelFichas(titulo) {
+    const panel = document.createElement("section");
+    panel.className = "panel-fichas";
+    const encabezado = document.createElement("h2");
+    encabezado.textContent = titulo;
+    encabezado.tabIndex = -1;
+    panel.append(encabezado);
+    return panel;
+  }
+
+  function botonFicha(etiqueta, accion, clases = "nueva") {
+    const boton = document.createElement("button");
+    boton.type = "button";
+    boton.className = clases;
+    boton.textContent = etiqueta;
+    boton.addEventListener("click", accion);
+    return boton;
+  }
+
+  function enlaceFicha(urlPdf, etiqueta) {
+    const url = new URL(urlPdf, window.location.href);
+    if (!["http:", "https:"].includes(url.protocol)) throw new Error("Enlace de ficha inválido");
+    const enlace = document.createElement("a");
+    enlace.className = "fuente-ficha";
+    enlace.textContent = etiqueta;
+    enlace.href = url.href;
+    enlace.target = "_blank";
+    enlace.rel = "noopener";
+    return enlace;
+  }
+
+  function mostrarDatos(celda, datos) {
+    if (!datos.length) {
+      celda.textContent = "Sin dato verificado";
+      celda.classList.add("sin-dato");
+      return;
+    }
+    const lista = document.createElement("ul");
+    lista.className = "datos-ficha";
+    for (const dato of datos) {
+      const item = document.createElement("li");
+      const fuente = enlaceFicha(dato.fuente.url_pdf, "Pág. " + dato.fuente.pagina + " ↗");
+      fuente.title = dato.fuente.extracto;
+      fuente.setAttribute("aria-label", "Abrir " + dato.fuente.producto + " en la página " + dato.fuente.pagina);
+      item.append(document.createTextNode(dato.valor), fuente);
+      lista.append(item);
+    }
+    celda.append(lista);
+  }
+
+  async function cargarPanel(accion, ruta, crearPanel, opciones) {
+    if (actividad !== "listo") return;
+    mostrarAviso();
+    actualizarControles(accion);
+    try {
+      const respuesta = await fetch(ruta, opciones);
+      if (!respuesta.ok) throw new Error("HTTP " + respuesta.status);
+      const panel = crearPanel(await respuesta.json());
+      const turno = document.createElement("article");
+      turno.className = "turno";
+      turno.append(panel);
+      chat.append(turno);
+      bienvenida.hidden = true;
+      panel.querySelector("h2").focus({ preventScroll: true });
+      desplazarAlFinal();
+    } catch {
+      mostrarAviso("No pudimos abrir las fichas. Intenta de nuevo.");
+    } finally {
+      actualizarControles("listo");
+    }
+  }
+
+  function seleccionarFicha(id) {
+    cargarPanel("ficha", "/productos/" + encodeURIComponent(id) + "/ficha", ficha => {
+      const panel = panelFichas(ficha.producto);
+      const resumen = document.createElement("dl");
+      resumen.className = "resumen-ficha";
+      for (const campo of ficha.campos.filter(campo => campo.datos.length)) {
+        const etiqueta = document.createElement("dt");
+        etiqueta.textContent = campo.titulo;
+        const valor = document.createElement("dd");
+        mostrarDatos(valor, campo.datos);
+        resumen.append(etiqueta, valor);
+      }
+      panel.append(enlaceFicha(ficha.url_pdf, "Abrir ficha completa ↗"));
+      if (resumen.childElementCount) panel.append(resumen);
+      productoActivo = ficha;
+      return panel;
+    });
+  }
+
+  function panelComparacion(fichas) {
+    const panel = panelFichas("Comparación de fichas");
+    const contenedor = document.createElement("div");
+    contenedor.className = "tabla-fichas";
+    contenedor.tabIndex = 0;
+    contenedor.setAttribute("aria-label", "Tabla de comparación de fichas");
+    const tabla = document.createElement("table");
+    tabla.setAttribute("aria-label", "Comparación de atributos técnicos");
+    const encabezado = tabla.createTHead().insertRow();
+    const columnaAtributo = document.createElement("th");
+    columnaAtributo.scope = "col";
+    columnaAtributo.textContent = "Atributo";
+    encabezado.append(columnaAtributo);
+    for (const ficha of fichas) {
+      const columna = document.createElement("th");
+      columna.scope = "col";
+      columna.append(document.createTextNode(ficha.producto));
+      columna.append(botonFicha("Consultar ficha", () => seleccionarFicha(ficha.id)));
+      encabezado.append(columna);
+    }
+    const cuerpo = tabla.createTBody();
+    fichas[0].campos.forEach((campo, indice) => {
+      const fila = cuerpo.insertRow();
+      const atributo = document.createElement("th");
+      atributo.scope = "row";
+      atributo.textContent = campo.titulo;
+      fila.append(atributo);
+      for (const ficha of fichas) mostrarDatos(fila.insertCell(), ficha.campos[indice].datos);
+    });
+    contenedor.append(tabla);
+    panel.append(contenedor);
+    return panel;
+  }
+
+  function compararFichas(ids) {
+    if (ids.length !== 2 || ids[0] === ids[1]) return;
+    cargarPanel("comparacion", "/comparar", panelComparacion, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids }),
+    });
+  }
+
+  function panelSelector(productos) {
+    const panel = panelFichas("Comparar productos del catálogo");
+    const contenedor = document.createElement("div");
+    contenedor.className = "selectores-fichas";
+    const selectores = ["Primer producto", "Segundo producto"].map(etiqueta => {
+      const label = document.createElement("label");
+      const selector = document.createElement("select");
+      selector.append(new Option("Selecciona un producto", ""));
+      for (const producto of productos) selector.append(new Option(producto.producto, producto.id));
+      label.append(document.createTextNode(etiqueta), selector);
+      contenedor.append(label);
+      return selector;
+    });
+    const ids = () => selectores.map(selector => selector.value);
+    const comparar = botonFicha("Comparar seleccionados", () => compararFichas(ids()), "boton boton-enviar boton-comparar");
+    comparar.disabled = true;
+    for (const selector of selectores) {
+      selector.addEventListener("change", () => {
+        const [primero, segundo] = ids();
+        comparar.disabled = !primero || !segundo || primero === segundo;
+        for (const otro of selectores) {
+          const valorOpuesto = selectores.find(campo => campo !== otro).value;
+          for (const opcion of otro.options) {
+            opcion.disabled = Boolean(opcion.value && opcion.value === valorOpuesto);
+          }
+        }
+      });
+    }
+    panel.append(contenedor, comparar);
+    return panel;
+  }
+
+  function agregarVariantes(turno, opciones) {
+    if (opciones.length < 2) return;
+    const panel = panelFichas("Variantes encontradas");
+    const tarjetas = document.createElement("div");
+    tarjetas.className = "opciones-fichas";
+    const casillas = [];
+    const seleccionadas = () => casillas.filter(casilla => casilla.checked);
+    const comparar = botonFicha(
+      "Comparar seleccionados",
+      () => compararFichas(seleccionadas().map(casilla => casilla.value)),
+      "boton boton-enviar boton-comparar",
+    );
+    comparar.disabled = true;
+    for (const opcion of opciones) {
+      const tarjeta = document.createElement("article");
+      tarjeta.className = "opcion-ficha";
+      const nombre = document.createElement("h3");
+      nombre.textContent = opcion.producto;
+      const etiqueta = document.createElement("label");
+      const casilla = document.createElement("input");
+      casilla.type = "checkbox";
+      casilla.value = opcion.id;
+      casilla.setAttribute("aria-label", "Comparar " + opcion.producto);
+      casillas.push(casilla);
+      casilla.addEventListener("change", () => {
+        const completa = seleccionadas().length === 2;
+        comparar.disabled = !completa;
+        for (const candidata of casillas) candidata.disabled = completa && !candidata.checked;
+      });
+      etiqueta.append(casilla, document.createTextNode("Incluir en comparación"));
+      tarjeta.append(nombre, botonFicha("Consultar ficha", () => seleccionarFicha(opcion.id)), etiqueta);
+      tarjetas.append(tarjeta);
+    }
+    panel.append(tarjetas, comparar);
+    turno.append(panel);
+  }
+
+  botonComparar.addEventListener("click", () => cargarPanel("catalogo", "/productos", panelSelector));
+  quitarProducto.addEventListener("click", () => {
+    productoActivo = null;
+    actualizarControles();
+    entrada.focus();
+  });
+
   async function consultar(url, opciones, texto = "") {
     mostrarAviso();
     const turno = document.createElement("article");
@@ -432,9 +694,15 @@
       if (typeof datos.respuesta !== "string") throw new Error("Respuesta incompleta");
       esperando.remove();
       if (datos.transcripcion) agregarMensaje(turno, datos.transcripcion, "Tú · nota de voz");
-      agregarMensaje(turno, datos.respuesta, "Asistente", true);
+      const variantes = datos.opciones || [];
+      const contenido = variantes.length > 1
+        ? "Elige una ficha para consultarla o selecciona dos para compararlas."
+        : datos.respuesta;
+      agregarMensaje(turno, contenido, "Asistente", true);
+      agregarVariantes(turno, variantes);
       agregarEvidencias(turno, datos.evidencias);
       agregarHerramientas(turno, datos.herramientas);
+      productoActivo = null;
       desplazarAlFinal();
     } catch {
       turno.remove();
@@ -474,7 +742,7 @@
     consultar("/preguntar", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ texto, session_id: SESSION_ID }),
+      body: JSON.stringify({ texto, session_id: SESSION_ID, id_producto: productoActivo?.id }),
     }, texto);
   });
 
@@ -528,6 +796,7 @@
         const datos = new FormData();
         datos.append("archivo", archivo, "nota." + extension);
         datos.append("session_id", SESSION_ID);
+        if (productoActivo) datos.append("id_producto", productoActivo.id);
         consultar("/audio", { method: "POST", body: datos });
       });
       grabadora = grabacion;
