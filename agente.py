@@ -12,6 +12,7 @@ import mlflow
 
 from buscar import MARGEN_DUDA, UMBRAL_MINIMO, buscar_producto as buscar_fuzzy, catalogo, normalizar
 from evidencia import RespuestaDocumentada, leer_ficha, resolver_evidencias
+from fichas_tecnicas import ficha_comparable
 
 #MODELO = "openai/gpt-4o-mini"
 MODELO = "openai/gpt-4.1-mini"
@@ -219,6 +220,37 @@ agente = create_agent(
     response_format=ToolStrategy(RespuestaDocumentada),
 )
 
+def peso_tarima_sin_datos(consulta, fichas, mensajes):
+    """Resuelve la falta de datos en una consulta directa por el peso de una tarima."""
+    if len(fichas) != 1 or not re.search(
+        r"\b(?:cuanto pesa|peso(?: total| neto)? de)(?: en total)?"
+        r"(?: en (?:libras|lb|kilos|kilogramos|kg))? (?:una tarima|un palet|un pallet)\b",
+        consulta,
+    ):
+        return None
+
+    # El vendedor puede aportar la cantidad de cajas en la consulta o en un turno anterior.
+    if any(re.search(r"\bcajas?\b", normalizar(m.content)) for m in mensajes if m.type == "human"):
+        return None
+
+    ficha, = fichas.values()
+    paginas = ficha["paginas"]
+    if not any(paginas) or any(
+        re.search(r"\b(?:pallets?|palets?|tarimas?|entarimado|\d+\s*TI\s+\d+\s*HI)\b", linea, re.I)
+        for pagina in paginas for linea in pagina
+    ):
+        return None
+
+    resumen = ficha_comparable(PRODUCTOS[ficha["id_producto"]], ficha["url_pdf"])
+    pesos = [dato for campo in resumen.campos if campo.titulo == "Peso declarado"
+             for dato in campo.datos if dato.valor.endswith(" por caja")]
+    respuesta = "No se puede calcular el peso de una tarima completa porque la ficha no indica cuántas cajas contiene."
+    if pesos:
+        respuesta += "\n\nLa ficha indica " + " y ".join(dato.valor for dato in pesos) + "."
+    evidencias = [dato.fuente for dato in pesos] or resolver_evidencias([], fichas)
+    return respuesta, evidencias
+
+
 def consultar(texto, session_id="consola", *, id_producto=None):
     """Manda una pregunta al agente. Cada session_id tiene su propia memoria."""
     config = {"configurable": {"thread_id": session_id}}
@@ -284,6 +316,10 @@ def consultar(texto, session_id="consola", *, id_producto=None):
     if cita_literal and fichas:
         extractos = [evidencia.extracto for evidencia in evidencias if evidencia.extracto]
         respuesta = "\n\n".join(extractos) or "No pude verificar un extracto literal en la ficha consultada."
+    else:
+        peso_sin_datos = peso_tarima_sin_datos(consulta_normalizada, fichas, mensajes)
+        if peso_sin_datos is not None:
+            respuesta, evidencias = peso_sin_datos
     return {
         "respuesta": respuesta,
         "herramientas": herramientas,
