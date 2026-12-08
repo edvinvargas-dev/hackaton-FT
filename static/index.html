@@ -410,6 +410,7 @@
     }
     grupo.append(etiqueta, mensaje);
     turno.append(grupo);
+    return mensaje;
   }
 
   function agregarEvidencias(turno, evidencias) {
@@ -679,7 +680,9 @@
     mostrarAviso();
     const turno = document.createElement("article");
     turno.className = "turno";
-    if (texto) agregarMensaje(turno, texto, "Tú");
+    const mensajeUsuario = texto
+      ? agregarMensaje(turno, texto, "Tú")
+      : agregarMensaje(turno, "Nota de voz enviada", "Tú · nota de voz");
     const esperando = document.createElement("div");
     esperando.className = "en-espera";
     esperando.setAttribute("aria-hidden", "true");
@@ -693,7 +696,7 @@
       const datos = await respuesta.json();
       if (typeof datos.respuesta !== "string") throw new Error("Respuesta incompleta");
       esperando.remove();
-      if (datos.transcripcion) agregarMensaje(turno, datos.transcripcion, "Tú · nota de voz");
+      if (datos.transcripcion) mensajeUsuario.textContent = datos.transcripcion;
       const variantes = datos.opciones || [];
       const contenido = variantes.length > 1
         ? "Elige una ficha para consultarla o selecciona dos para compararlas."

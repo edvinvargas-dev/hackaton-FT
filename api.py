@@ -1,8 +1,10 @@
 from pathlib import Path
 import tempfile
+from time import perf_counter
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import HTMLResponse
+from fastapi import FastAPI, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi.responses import HTMLResponse, JSONResponse
+from langchain.agents.middleware.model_call_limit import ModelCallLimitExceededError
 from pydantic import BaseModel, Field
 
 from agente import PRODUCTOS, consultar, catalogo, link_pdf
@@ -46,6 +48,11 @@ def producto_del_catalogo(id_producto: str):
     return producto
 
 
+@app.exception_handler(ModelCallLimitExceededError)
+def limite_del_agente(_request: Request, _error: ModelCallLimitExceededError):
+    return JSONResponse(status_code=503, content={"detail": "El asistente agotó los pasos de la consulta."})
+
+
 # ---------- ENDPOINTS ----------
 @app.get("/health")
 def health():
@@ -65,16 +72,21 @@ def productos(categoria: str | None = None):
 
 
 @app.post("/preguntar", response_model=Respuesta)
-def preguntar(pregunta: Pregunta):
+def preguntar(pregunta: Pregunta, response: Response):
     """Pregunta por texto al agente."""
     if pregunta.id_producto is not None:
         producto_del_catalogo(pregunta.id_producto)
+    inicio = perf_counter()
     resultado = consultar(pregunta.texto, pregunta.session_id, id_producto=pregunta.id_producto)
+    response.headers["Server-Timing"] = f"agente;dur={(perf_counter() - inicio) * 1000:.1f}"
     return Respuesta(**resultado)
 
 
 @app.post("/audio", response_model=Respuesta)
-def audio(archivo: UploadFile = File(...), session_id: str = Form("demo"), id_producto: str | None = Form(None)):
+def audio(
+    response: Response, archivo: UploadFile = File(...),
+    session_id: str = Form("demo"), id_producto: str | None = Form(None),
+):
     """Pregunta por nota de voz (mp3, wav, m4a, ogg, webm...). Se transcribe y se pasa al agente."""
     if id_producto is not None:
         producto_del_catalogo(id_producto)
@@ -82,8 +94,15 @@ def audio(archivo: UploadFile = File(...), session_id: str = Form("demo"), id_pr
     with tempfile.TemporaryDirectory() as carpeta:          # carpeta temporal que se borra sola
         ruta = Path(carpeta) / f"audio{sufijo}"
         ruta.write_bytes(archivo.file.read())
+        inicio_transcripcion = perf_counter()
         texto = transcribir(ruta)
+        duracion_transcripcion = (perf_counter() - inicio_transcripcion) * 1000
+    inicio_agente = perf_counter()
     resultado = consultar(texto, session_id, id_producto=id_producto)
+    duracion_agente = (perf_counter() - inicio_agente) * 1000
+    response.headers["Server-Timing"] = (
+        f"transcripcion;dur={duracion_transcripcion:.1f}, agente;dur={duracion_agente:.1f}"
+    )
     return Respuesta(**resultado, transcripcion=texto)
 
 

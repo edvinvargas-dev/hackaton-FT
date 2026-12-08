@@ -3,10 +3,12 @@ from typing import TypedDict
 from dotenv import load_dotenv
 from langchain_openai import ChatOpenAI
 from langchain.agents import create_agent
-from langchain.agents.middleware import ModelRequest, dynamic_prompt
+from langchain.agents.middleware import AgentState, ModelCallLimitMiddleware, ModelRequest, before_agent, dynamic_prompt
 from langchain.agents.structured_output import ToolStrategy
-from langchain.tools import ToolRuntime, tool
+from langchain.tools import tool
+from langchain_core.messages import AIMessage
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.runtime import Runtime
 import re
 import mlflow
 
@@ -68,26 +70,23 @@ def buscar_producto(consulta: str) -> tuple[str, list[dict]]:
     """Busca un producto ESPECÍFICO por su nombre, marca o código (ej. 'entraña', 'short rib prime').
     NO la uses para preguntas generales como 'qué tienes', 'qué mariscos hay' o 'dame la lista':
     para eso usa listar_productos.
-    Devuelve hasta 100 candidatos con su id y un puntaje (0-100) de qué tan parecidos son."""
-    r = buscar_fuzzy(consulta, top=100)
+    Devuelve los candidatos más relevantes con su id y un puntaje entre 0 y 100."""
+    r = buscar_fuzzy(consulta, top=len(catalogo))
     if r["estado"] == "no_encontrado":
         return "no_encontrado: ningún producto del catálogo se parece a esa consulta.", []
     lineas = [f"{r['estado']}: candidatos (de más a menos parecido):"]
-    if r["estado"] == "ambiguo":
-        lineas.append("Pide que el vendedor elija una de las opciones empatadas antes de leer la ficha.")
-    for c in r["candidatos"]:
+    opciones = candidatos_ambiguos(r)
+    if opciones:
+        lineas.append("Pide que el vendedor elija una de estas opciones antes de leer la ficha.")
+    for c in opciones or r["candidatos"][:3]:
         lineas.append(f"- id={c['id']} | {c['producto']} | puntaje={c['puntaje']}")
-    return "\n".join(lineas), candidatos_ambiguos(r)
+    return "\n".join(lineas), opciones
 
 
 @tool(response_format="content_and_artifact")
-def obtener_ficha(id_producto: str, runtime: ToolRuntime) -> tuple[str, dict | None]:
-    """Devuelve la ficha técnica por páginas y líneas y el link a su PDF.
-    Recibe el id exacto que devolvió buscar_producto."""
-    consulta = next(m.content for m in reversed(runtime.state["messages"]) if m.type == "human")
-    opciones = variantes_ambiguas(consulta)
-    if opciones:
-        return "El vendedor debe elegir una variante: " + ", ".join(opcion["producto"] for opcion in opciones), None
+def obtener_ficha(id_producto: str) -> tuple[str, dict | None]:
+    """Devuelve la ficha técnica por páginas y líneas y su PDF.
+    Recibe el id exacto devuelto por buscar_producto o seleccionado por el vendedor."""
     p = PRODUCTOS.get(id_producto)
     if p is None:
         return f"No existe el id '{id_producto}'. Usa buscar_producto primero.", None
@@ -124,25 +123,19 @@ Cómo trabajar:
 - Busca por el nombre de producto, marca, proveedor o código que dijo el vendedor, aun si es corto,
   incompleto o tiene errores (ej. "sm", "martin", "short rip"). No uses como nombre de producto un
   atributo como "piezas por caja", "peso" o "vida útil".
-- Para un producto nuevo usa buscar_producto y luego obtener_ficha. Para un seguimiento,
-  usa la ficha de la variante ya confirmada y cita sus líneas. Si necesitas consultar la ficha
-  de nuevo, llama a obtener_ficha con ese id exacto.
-- Si buscar_producto devuelve varios candidatos con puntajes parecidos (diferencia menor a 10),
-  pregunta cuál necesita listando las opciones, salvo que el vendedor haya indicado una variante
-  exacta que distinga a una sola. No reformules la búsqueda con una marca, estado o grado que el
-  vendedor no mencionó para intentar desempatar. "Short Rib" sin más datos requiere aclaración.
-- Si el vendedor responde algo que todavía no deja claro cuál es (ej. "choice" cuando todas
-  las opciones son Choice), vuelve a preguntar. Nunca elijas el primero de la lista por defecto.
-- Si el resultado es no_encontrado, dilo y pide otro nombre o código.
-- Antes de llamar a obtener_ficha, verifica que la respuesta del vendedor coincida con UNA sola
-  opción. Ej: si hay "Prime fresco" y "Prime congelado" y dice "prime", pregunta "¿fresco o congelado?".
+- Para un producto nuevo usa buscar_producto y luego obtener_ficha con el id exacto. En un
+  seguimiento reutiliza la ficha confirmada y sus líneas si ya están en la conversación.
+  Nunca repitas una búsqueda equivalente ni leas dos veces el mismo id durante un turno.
+- Si buscar_producto marca la consulta como ambigua, pregunta cuál de esas variantes necesita
+  y termina el turno. No añadas marcas, estados o grados para desempatar; si la respuesta del
+  vendedor sigue siendo ambigua, vuelve a preguntar. Con no_encontrado pide otro nombre o código.
 - Solo ayudas con productos del catálogo. Puedes hacer cálculos SOLO si son sobre un producto
   (ej. libras a kilos, peso de varias cajas, cajas por pallet). Cualquier otro tema o cálculo:
   responde amablemente que solo ayudas con fichas técnicas.
 
 Cómo responder:
 - Usa SOLO datos de la ficha. Si un dato no está, di "La ficha no indica ese dato". Nunca inventes.
-- Español, breve, para leer en el celular (la ficha puede estar en inglés).
+- Responde en español y de forma breve (la ficha puede estar en inglés).
 - La PRIMERA vez que muestras un producto: responde directo (1-2 líneas), luego "Datos clave:"
   con hasta 6 viñetas de empaque, peso, conservación, vida útil u origen, y al final
   "📄 Ficha completa: " seguido del LINK_PDF copiado exacto. Otros datos, como tratamientos o
@@ -194,7 +187,16 @@ llm = ChatOpenAI(
 )
 
 class ContextoConsulta(TypedDict, total=False):
-    id_producto: str
+    id_producto: str | None
+    respuesta_local: str
+
+
+@before_agent(can_jump_to=["end"])
+def responder_sin_modelo(_state: AgentState, runtime: Runtime[ContextoConsulta]):
+    respuesta = (runtime.context or {}).get("respuesta_local")
+    if respuesta:
+        return {"messages": [AIMessage(content=respuesta)], "jump_to": "end"}
+    return None
 
 
 @dynamic_prompt
@@ -206,7 +208,8 @@ def instrucciones_segun_seleccion(request: ModelRequest) -> str:
     return (
         INSTRUCCIONES + "\nEl vendedor seleccionó en la interfaz la ficha de "
         f"{producto['producto']} (id={producto['id']}). Si la pregunta se refiere a esa selección "
-        "o es un seguimiento sin otro producto explícito, llama a obtener_ficha con ese id exacto. "
+        "o es un seguimiento sin otro producto explícito, usa ese id exacto para obtener_ficha si aún "
+        "necesitas consultar el documento. "
         "Si nombra otro producto explícitamente, sigue el flujo habitual de búsqueda."
     )
 
@@ -215,18 +218,25 @@ agente = create_agent(
     model=llm,
     tools=[buscar_producto, obtener_ficha, listar_productos],
     context_schema=ContextoConsulta,
-    middleware=[instrucciones_segun_seleccion],
+    middleware=[
+        responder_sin_modelo,
+        instrucciones_segun_seleccion,
+        ModelCallLimitMiddleware(run_limit=12, exit_behavior="error"),
+    ],
     checkpointer=InMemorySaver(),   # memoria: recuerda la conversación
     response_format=ToolStrategy(RespuestaDocumentada),
 )
 
+PREGUNTA_PESO_TARIMA = re.compile(
+    r"\b(?:cuanto pesa|peso(?: total| neto)? de)(?: en total)?"
+    r"(?: en (?:libras|lb|kilos|kilogramos|kg))? (?:una tarima|un palet|un pallet)"
+    r"\b(?: complet[ao])?(?: de (?:este|ese) producto)?"
+)
+
+
 def peso_tarima_sin_datos(consulta, fichas, mensajes):
     """Resuelve la falta de datos en una consulta directa por el peso de una tarima."""
-    if len(fichas) != 1 or not re.search(
-        r"\b(?:cuanto pesa|peso(?: total| neto)? de)(?: en total)?"
-        r"(?: en (?:libras|lb|kilos|kilogramos|kg))? (?:una tarima|un palet|un pallet)\b",
-        consulta,
-    ):
+    if len(fichas) != 1 or not PREGUNTA_PESO_TARIMA.search(consulta):
         return None
 
     # El vendedor puede aportar la cantidad de cajas en la consulta o en un turno anterior.
@@ -254,8 +264,33 @@ def peso_tarima_sin_datos(consulta, fichas, mensajes):
 def consultar(texto, session_id="consola", *, id_producto=None):
     """Manda una pregunta al agente. Cada session_id tiene su propia memoria."""
     config = {"configurable": {"thread_id": session_id}}
-    contexto = {"id_producto": id_producto} if id_producto else None
+    consulta_normalizada = normalizar(texto)
+    variantes = variantes_ambiguas(texto)
+    respuesta_local = None
+    if variantes:
+        lista = "\n".join(f"- {opcion['producto']}" for opcion in variantes)
+        respuesta_local = {
+            "respuesta": "Encontré estas variantes. ¿Cuál necesitas?\n\n" + lista,
+            "herramientas": [],
+            "evidencias": [],
+            "opciones": variantes,
+        }
+    elif id_producto in PRODUCTOS and PREGUNTA_PESO_TARIMA.fullmatch(consulta_normalizada):
+        # Solo anticipa la respuesta si la pregunta se refiere a la ficha seleccionada.
+        historial = agente.get_state(config).values.get("messages", [])
+        producto = PRODUCTOS[id_producto]
+        _, ficha = leer_ficha(producto, link_pdf(producto))
+        peso_sin_datos = peso_tarima_sin_datos(consulta_normalizada, {id_producto: ficha}, historial)
+        if peso_sin_datos is not None:
+            respuesta, evidencias = peso_sin_datos
+            respuesta_local = {"respuesta": respuesta, "herramientas": [], "evidencias": evidencias}
+
+    contexto = {"id_producto": id_producto}
+    if respuesta_local is not None:
+        contexto["respuesta_local"] = respuesta_local["respuesta"]
     resultado = agente.invoke({"messages": [("user", texto)]}, config, context=contexto)
+    if respuesta_local is not None:
+        return respuesta_local
 
     documentada = resultado["structured_response"]
     mensajes = resultado["messages"]
@@ -273,7 +308,7 @@ def consultar(texto, session_id="consola", *, id_producto=None):
         if m.type == "tool" and m.name == "buscar_producto":
             opciones_busqueda = m.artifact or []
     herramientas = [f"{llamada['name']}({llamada['args']})" for llamada in llamadas]
-    opciones = variantes_ambiguas(texto) or (opciones_busqueda if not fichas else [])
+    opciones = opciones_busqueda if not fichas else []
     if opciones:
         lista = "\n".join(f"- {opcion['producto']}" for opcion in opciones)
         return {
@@ -288,7 +323,6 @@ def consultar(texto, session_id="consola", *, id_producto=None):
          if m.type == "tool" and m.name == "obtener_ficha" and m.artifact),
         None,
     )
-    consulta_normalizada = normalizar(texto)
     if ficha_anterior is None and id_producto is None and fichas and consulta_normalizada.startswith("y "):
         # Un seguimiento en una sesión nueva no hereda un producto.
         consulta_completa = f" {consulta_normalizada} "

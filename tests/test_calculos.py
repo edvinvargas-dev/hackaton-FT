@@ -17,7 +17,7 @@ class CalculosTest(unittest.TestCase):
         producto = PRODUCTOS["panamei_tilapia"]
         _, ficha = leer_ficha(producto, link_pdf(producto))
         linea = next(i for i, texto in enumerate(ficha["paginas"][0], 1) if texto.startswith("Net case weight:"))
-        pregunta = "¿Cuánto pesa en total en libras una tarima completa de este producto?"
+        pregunta = "¿Cuánto pesa en total en libras una tarima completa de tilapia Panamei?"
         referencia = ReferenciaFicha(id_producto=producto["id"], pagina=1, linea_inicio=linea, linea_fin=linea)
         respuesta_agente = {
             "messages": [
@@ -30,7 +30,7 @@ class CalculosTest(unittest.TestCase):
             ),
         }
         with patch.object(agente, "invoke", return_value=respuesta_agente), TestClient(app) as cliente:
-            respuesta = cliente.post("/preguntar", json={"texto": pregunta, "id_producto": producto["id"]})
+            respuesta = cliente.post("/preguntar", json={"texto": pregunta})
 
         self.assertEqual(respuesta.status_code, 200)
         resultado = respuesta.json()
