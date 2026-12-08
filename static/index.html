@@ -23,6 +23,18 @@
   .agente { align-self: flex-start; background: var(--tarjeta); border: 1px solid var(--borde);
             border-bottom-left-radius: 4px; }
   .agente a { color: var(--acento); font-weight: 600; }
+  .evidencias { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+                gap: 8px; align-self: flex-start; width: 100%; }
+  .evidencias h2 { grid-column: 1 / -1; font-size: .85rem; font-weight: 650; padding: 2px 2px 0; }
+  .evidencia { display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
+               background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 12px;
+               padding: 12px 14px; font-size: .88rem; }
+  .evidencia h3 { font-size: .88rem; font-weight: 650; }
+  .evidencia blockquote { border-left: 2px solid var(--borde); padding-left: 9px; line-height: 1.45;
+                          white-space: pre-wrap; overflow-wrap: anywhere; }
+  .evidencia a { display: inline-block; margin-top: auto; padding: 5px 9px; border-radius: 6px;
+                 background: var(--acento-suave); color: var(--acento); font-weight: 650; }
+  .evidencia a:focus-visible { outline: 2px solid var(--acento); outline-offset: 2px; }
   .meta { align-self: flex-start; font-size: .75rem; color: var(--suave); padding: 0 6px;
           font-family: ui-monospace, monospace; }
   .pensando { align-self: flex-start; color: var(--suave); font-size: .85rem; padding: 4px 8px; }
@@ -66,7 +78,7 @@
   let grabadora = null, pedazos = [], grabando = false;
 
   function escaparHTML(texto) {
-    return texto.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    return texto.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   }
 
   function agregar(texto, clase, conFormato = false) {
@@ -90,10 +102,52 @@
     entrada.disabled = si;
   }
 
+  function mostrarEvidencias(evidencias) {
+    if (!evidencias?.length) return;
+    const seccion = document.createElement("section");
+    seccion.className = "evidencias";
+    const titulo = document.createElement("h2");
+    titulo.textContent = evidencias.some(evidencia => evidencia.extracto)
+      ? "Evidencia de la ficha técnica" : "Ficha técnica consultada";
+    seccion.appendChild(titulo);
+    for (const evidencia of evidencias) {
+      let url;
+      try {
+        url = new URL(evidencia.url_pdf, window.location.href);
+      } catch {
+        continue;
+      }
+      if (!["http:", "https:"].includes(url.protocol)) continue;
+
+      const tarjeta = document.createElement("article");
+      tarjeta.className = "evidencia";
+      const producto = document.createElement("h3");
+      producto.textContent = evidencia.producto;
+      tarjeta.appendChild(producto);
+      if (evidencia.extracto) {
+        const extracto = document.createElement("blockquote");
+        extracto.textContent = evidencia.extracto;
+        tarjeta.appendChild(extracto);
+      }
+      const enlace = document.createElement("a");
+      enlace.href = url.href;
+      enlace.target = "_blank";
+      enlace.rel = "noopener";
+      enlace.textContent = evidencia.pagina ? "Abrir PDF · página " + evidencia.pagina : "Abrir PDF completo";
+      tarjeta.appendChild(enlace);
+      seccion.appendChild(tarjeta);
+    }
+    if (seccion.childElementCount > 1) {
+      chat.appendChild(seccion);
+      chat.scrollTop = chat.scrollHeight;
+    }
+  }
+
   function mostrarRespuesta(datos) {
     if (datos.transcripcion) agregar("🎤 " + datos.transcripcion, "msg vendedor");
     (datos.herramientas || []).forEach(h => agregar("🔧 " + h, "meta"));
     agregar(datos.respuesta, "msg agente", true);
+    mostrarEvidencias(datos.evidencias);
   }
 
   async function llamar(url, opciones) {

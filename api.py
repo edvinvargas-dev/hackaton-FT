@@ -3,9 +3,10 @@ import tempfile
 
 from fastapi import FastAPI, File, Form, UploadFile
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from agente import consultar, catalogo, link_pdf
+from evidencia import Evidencia
 from transcribir import transcribir
 from fastapi.staticfiles import StaticFiles
 
@@ -28,6 +29,7 @@ class Respuesta(BaseModel):
     respuesta: str
     herramientas: list[str] = []          # qué herramientas usó el agente
     transcripcion: str | None = None      # solo cuando la pregunta llegó por audio
+    evidencias: list[Evidencia] = Field(default_factory=list)
 
 
 # ---------- ENDPOINTS ----------

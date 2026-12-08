@@ -1,14 +1,15 @@
 import os
-from pathlib import Path
 from dotenv import load_dotenv
 from langchain_openai import ChatOpenAI
 from langchain.agents import create_agent
-from langchain.tools import tool
+from langchain.agents.structured_output import ToolStrategy
+from langchain.tools import ToolRuntime, tool
 from langgraph.checkpoint.memory import InMemorySaver
 import re
 import mlflow
 
-from buscar import buscar_producto as buscar_fuzzy, catalogo
+from buscar import MARGEN_DUDA, buscar_producto as buscar_fuzzy, catalogo, normalizar
+from evidencia import RespuestaDocumentada, leer_ficha, resolver_evidencias
 
 #MODELO = "openai/gpt-4o-mini"
 MODELO = "openai/gpt-4.1-mini"
@@ -35,6 +36,25 @@ def link_pdf(p):
         return p["url_pdf"]
     return f"{BASE_URL}/fichas/{p['archivo']}"
 
+
+def variantes_ambiguas(texto):
+    """Detecta un nombre o sinónimo del catálogo que coincide con varias variantes."""
+    consulta = normalizar(texto)
+    resultado = buscar_fuzzy(consulta, top=len(catalogo))
+    if resultado["estado"] != "ambiguo":
+        return []
+    mejor = resultado["candidatos"][0]["puntaje"]
+    candidatos = [
+        candidato for candidato in resultado["candidatos"]
+        if mejor - candidato["puntaje"] < MARGEN_DUDA
+    ]
+    for candidato in candidatos:
+        producto = PRODUCTOS[candidato["id"]]
+        if any(normalizar(nombre) == consulta for nombre in producto["sinonimos"] + [producto["producto"]]):
+            return [opcion["producto"] for opcion in candidatos]
+    return []
+
+
 @tool
 def buscar_producto(consulta: str) -> str:
     """Busca un producto ESPECÍFICO por su nombre, marca o código (ej. 'entraña', 'short rib prime').
@@ -44,23 +64,29 @@ def buscar_producto(consulta: str) -> str:
     r = buscar_fuzzy(consulta, top=100)
     if r["estado"] == "no_encontrado":
         return "no_encontrado: ningún producto del catálogo se parece a esa consulta."
-    lineas = ["candidatos (de más a menos parecido):"]
+    lineas = [f"{r['estado']}: candidatos (de más a menos parecido):"]
+    if r["estado"] == "ambiguo":
+        lineas.append("Pide que el vendedor elija una de las opciones empatadas antes de leer la ficha.")
     for c in r["candidatos"]:
         lineas.append(f"- id={c['id']} | {c['producto']} | puntaje={c['puntaje']}")
     return "\n".join(lineas)
 
 
-@tool
-def obtener_ficha(id_producto: str) -> str:
-    """Devuelve la ficha técnica completa de un producto y el link a su PDF.
+@tool(response_format="content_and_artifact")
+def obtener_ficha(id_producto: str, runtime: ToolRuntime) -> tuple[str, dict | None]:
+    """Devuelve la ficha técnica por páginas y líneas y el link a su PDF.
     Recibe el id exacto que devolvió buscar_producto."""
+    consulta = next(m.content for m in reversed(runtime.state["messages"]) if m.type == "human")
+    opciones = variantes_ambiguas(consulta)
+    if opciones:
+        return "El vendedor debe elegir una variante: " + ", ".join(opciones), None
     p = PRODUCTOS.get(id_producto)
     if p is None:
-        return f"No existe el id '{id_producto}'. Usa buscar_producto primero."
-    ruta_txt = Path("textos") / (Path(p["archivo"]).stem + ".txt")
-    texto = ruta_txt.read_text(encoding="utf-8")
+        return f"No existe el id '{id_producto}'. Usa buscar_producto primero.", None
+    url_pdf = link_pdf(p)
+    texto, ficha = leer_ficha(p, url_pdf)
     return (f"PRODUCTO: {p['producto']}\nPROVEEDOR: {p['proveedor']}\n"
-            f"LINK_PDF: {link_pdf(p)}\n\nFICHA TÉCNICA:\n{texto}")
+            f"LINK_PDF: {url_pdf}\n\nFICHA TÉCNICA:\n{texto}"), ficha
 
 @tool
 def listar_productos(categoria: str = "") -> str:
@@ -84,11 +110,19 @@ Cómo trabajar:
   Mostrar el catálogo SÍ es parte de tu trabajo.
 - Si el mensaje parece una transcripción de audio sin sentido (palabras incoherentes, símbolos raros),
   no lo busques: responde "No entendí bien el audio, ¿puedes repetirlo?".
-- Si el vendedor escribe cualquier palabra que podría ser un producto, marca, proveedor o código
- (aunque sea corta o incompleta, ej. "sm", "martin"), usa buscar_producto ANTES de decir que no existe.
-- Para cualquier producto, usa SIEMPRE buscar_producto y luego obtener_ficha. Nunca respondas datos de memoria.
+- Si la pregunta solo menciona un atributo y todavía no hay producto confirmado en la conversación,
+  pide el nombre antes de usar herramientas. "¿Y cuántas piezas trae cada caja?" pide el empaque
+  de un producto no identificado, no es una búsqueda de "Pieza San Martín".
+- Busca por el nombre de producto, marca, proveedor o código que dijo el vendedor, aun si es corto,
+  incompleto o tiene errores (ej. "sm", "martin", "short rip"). No uses como nombre de producto un
+  atributo como "piezas por caja", "peso" o "vida útil".
+- Para un producto nuevo usa buscar_producto y luego obtener_ficha. Para un seguimiento,
+  usa la ficha de la variante ya confirmada y cita sus líneas. Si necesitas consultar la ficha
+  de nuevo, llama a obtener_ficha con ese id exacto.
 - Si buscar_producto devuelve varios candidatos con puntajes parecidos (diferencia menor a 10),
-  NO elijas tú: pregunta cuál necesita listando las opciones.
+  pregunta cuál necesita listando las opciones, salvo que el vendedor haya indicado una variante
+  exacta que distinga a una sola. No reformules la búsqueda con una marca, estado o grado que el
+  vendedor no mencionó para intentar desempatar. "Short Rib" sin más datos requiere aclaración.
 - Si el vendedor responde algo que todavía no deja claro cuál es (ej. "choice" cuando todas
   las opciones son Choice), vuelve a preguntar. Nunca elijas el primero de la lista por defecto.
 - Si el resultado es no_encontrado, dilo y pide otro nombre o código.
@@ -102,10 +136,29 @@ Cómo responder:
 - Usa SOLO datos de la ficha. Si un dato no está, di "La ficha no indica ese dato". Nunca inventes.
 - Español, breve, para leer en el celular (la ficha puede estar en inglés).
 - La PRIMERA vez que muestras un producto: responde directo (1-2 líneas), luego "Datos clave:"
-  con máximo 6 viñetas (empaque, peso por pieza y por caja, conservación, vida útil, lo más
-  relevante) y al final "📄 Ficha completa: " seguido del LINK_PDF copiado exacto.
-- Si el vendedor hace una pregunta de SEGUIMIENTO sobre el mismo producto: responde solo eso
-  en 1-2 líneas, sin repetir los Datos clave ni el link.
+  con hasta 6 viñetas de empaque, peso, conservación, vida útil u origen, y al final
+  "📄 Ficha completa: " seguido del LINK_PDF copiado exacto. Otros datos, como tratamientos o
+  alérgenos, inclúyelos cuando se pregunten expresamente.
+- Si el vendedor hace una pregunta de SEGUIMIENTO sobre el mismo producto, responde en 1-2 líneas
+  y agrega sus citas. No repitas los Datos clave ni el link.
+- Si multiplicas un peso promedio por el número de cajas, llama al resultado "peso total estimado".
+  Conserva los extremos si la ficha da un rango, sin convertirlo en un peso exacto.
+- Conserva los calificadores, negaciones y condiciones de la fuente. Lee las líneas contiguas
+  antes de interpretar una descripción partida por saltos de línea. Si se pregunta por un
+  tratamiento, cita la descripción literal y sus líneas de continuación. Si en un renglón dice
+  "CO treated, IVP, chem" y en otro "free", conserva "CO treated, IVP, chem free".
+  No añadas interpretaciones, traducciones de siglas ni afirmaciones sobre procesos que la
+  descripción no explica. Si piden una cita literal, referencia el pasaje sin interpretarlo.
+- Toda respuesta con datos técnicos, incluido un seguimiento, lleva referencias separadas
+  del texto. Por cada referencia indica id_producto, pagina, linea_inicio y linea_fin según
+  obtener_ficha. Si el dato ocupa una sola línea, indica el mismo número en inicio y fin.
+  Cita tramos de hasta 8 líneas e incluye la condición que acompaña al valor (temperatura,
+  promedio o rango). Si la condición figura en otra parte de la ficha, cítala por separado.
+  Cita la misma unidad del dato consultado: para piezas por caja, usa el renglón "Whole Pieces/Box"
+  si existe. Si calculas piezas a partir de paquetes, cita también las piezas por paquete.
+  En cálculos, cita los datos de partida. Prioriza el dato consultado sobre los Datos clave.
+  Incluye hasta 6 referencias. Si saludas, pides aclarar una variante o no tienes un dato
+  respaldado por la ficha, deja las referencias vacías.
 - Escribe el link como texto plano, sin formato [texto](url).
 - Cuando un dato no esté en la ficha, di qué SÍ dice la ficha sobre ese tema.
   Ej: "La ficha solo incluye el tamaño 5-7 oz; no menciona otras medidas."
@@ -137,6 +190,7 @@ agente = create_agent(
     tools=[buscar_producto, obtener_ficha, listar_productos],
     system_prompt=INSTRUCCIONES,
     checkpointer=InMemorySaver(),   # memoria: recuerda la conversación
+    response_format=ToolStrategy(RespuestaDocumentada),
 )
 
 def consultar(texto, session_id="consola"):
@@ -144,18 +198,65 @@ def consultar(texto, session_id="consola"):
     config = {"configurable": {"thread_id": session_id}}
     resultado = agente.invoke({"messages": [("user", texto)]}, config)
 
-    # herramientas que usó en ESTE turno
+    documentada = resultado["structured_response"]
+    mensajes = resultado["messages"]
+    inicio_turno = next(i for i in reversed(range(len(mensajes))) if mensajes[i].type == "human")
     llamadas = []
-    for m in reversed(resultado["messages"][:-1]):
-        if m.type == "human":
-            break
-        llamadas = (getattr(m, "tool_calls", None) or []) + llamadas
+    fichas = {}
+    for m in mensajes[inicio_turno + 1:]:
+        llamadas.extend(
+            llamada for llamada in getattr(m, "tool_calls", [])
+            if llamada["name"] != RespuestaDocumentada.__name__
+        )
+        if m.type == "tool" and m.name == "obtener_ficha" and m.artifact:
+            fichas[m.artifact["id_producto"]] = m.artifact
+    herramientas = [f"{llamada['name']}({llamada['args']})" for llamada in llamadas]
+    opciones = variantes_ambiguas(texto)
+    if opciones:
+        lista = "\n".join(f"- {opcion}" for opcion in opciones)
+        return {
+            "respuesta": f"Encontré estas variantes. ¿Cuál necesitas?\n\n{lista}",
+            "herramientas": herramientas,
+            "evidencias": [],
+        }
 
-    respuesta = resultado["messages"][-1].content
-    respuesta = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", r"\1: \2", respuesta)  # [texto](url) -> texto: url
+    ficha_anterior = next(
+        (m.artifact for m in reversed(mensajes[:inicio_turno])
+         if m.type == "tool" and m.name == "obtener_ficha" and m.artifact),
+        None,
+    )
+    consulta_normalizada = normalizar(texto)
+    if ficha_anterior is None and fichas and consulta_normalizada.startswith("y "):
+        # Un seguimiento en una sesión nueva no hereda un producto.
+        consulta_completa = f" {consulta_normalizada} "
+        if not any(
+            f" {normalizar(nombre)} " in consulta_completa
+            for id_producto in fichas
+            for nombre in PRODUCTOS[id_producto]["sinonimos"] + [PRODUCTOS[id_producto]["producto"], id_producto]
+        ):
+            return {
+                "respuesta": "¿De qué producto necesitas esa información?",
+                "herramientas": herramientas,
+                "evidencias": [],
+            }
+
+    mostrar_ficha_completa = len(fichas) == 1
+    if ficha_anterior and documentada.referencias and not fichas and not llamadas:
+        fichas[ficha_anterior["id_producto"]] = ficha_anterior
+
+    cita_literal = re.search(r"\b(?:qu[eé] dice exactamente|cita (?:literal|textual)(?:mente)?)\b", texto, re.I)
+    evidencias = resolver_evidencias(
+        documentada.referencias, fichas, mostrar_ficha_completa=mostrar_ficha_completa,
+        lineas_de_continuacion=2 if cita_literal else 0,
+    )
+    respuesta = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", r"\1: \2", documentada.respuesta.strip())
+    if cita_literal and fichas:
+        extractos = [evidencia.extracto for evidencia in evidencias if evidencia.extracto]
+        respuesta = "\n\n".join(extractos) or "No pude verificar un extracto literal en la ficha consultada."
     return {
         "respuesta": respuesta,
-        "herramientas": [f"{l['name']}({l['args']})" for l in llamadas],
+        "herramientas": herramientas,
+        "evidencias": evidencias,
     }
 
 
