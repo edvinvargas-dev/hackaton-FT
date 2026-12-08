@@ -2,161 +2,813 @@
 <html lang="es">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Fichas Técnicas · Asistente de Ventas</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fichas técnicas · Asistente de ventas</title>
 <style>
   :root {
-    --fondo: #f4f1ec; --tarjeta: #ffffff; --texto: #1f1d1a; --suave: #7a736a;
-    --acento: #9b2c2c; --acento-suave: #f3e3e0; --borde: #e4ddd3;
+    color-scheme: light;
+    --lienzo: #f4f3ed;
+    --papel: #fffefa;
+    --tinta: #202b26;
+    --tenue: #5e6860;
+    --borde: #dcded3;
+    --verde: #193931;
+    --verde-claro: #e7eee6;
+    --acento: #9b412f;
+    --acento-oscuro: #803324;
+    --acento-claro: #f5e8e0;
+    --ancho-chat: 920px;
   }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--fondo);
-         color: var(--texto); height: 100dvh; display: flex; flex-direction: column; }
-  header { background: var(--acento); color: #fff; padding: 14px 18px; }
-  header h1 { font-size: 1.05rem; font-weight: 600; }
-  header p { font-size: .8rem; opacity: .85; margin-top: 2px; }
-  #chat { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 10px;
-          max-width: 760px; width: 100%; margin: 0 auto; }
-  .msg { max-width: 85%; padding: 10px 14px; border-radius: 14px; line-height: 1.45;
-         white-space: pre-wrap; word-wrap: break-word; font-size: .95rem; }
-  .vendedor { align-self: flex-end; background: var(--acento); color: #fff; border-bottom-right-radius: 4px; }
-  .agente { align-self: flex-start; background: var(--tarjeta); border: 1px solid var(--borde);
-            border-bottom-left-radius: 4px; }
-  .agente a { color: var(--acento); font-weight: 600; }
-  .meta { align-self: flex-start; font-size: .75rem; color: var(--suave); padding: 0 6px;
-          font-family: ui-monospace, monospace; }
-  .pensando { align-self: flex-start; color: var(--suave); font-size: .85rem; padding: 4px 8px; }
-  form { display: flex; gap: 8px; padding: 12px; background: var(--tarjeta); border-top: 1px solid var(--borde);
-         max-width: 760px; width: 100%; margin: 0 auto; }
-  input { flex: 1; padding: 12px 14px; border: 1px solid var(--borde); border-radius: 24px;
-          font-size: 1rem; outline: none; background: var(--fondo); }
-  input:focus { border-color: var(--acento); }
-  button { border: none; border-radius: 50%; width: 46px; height: 46px; font-size: 1.2rem; cursor: pointer;
-           background: var(--acento-suave); color: var(--acento); flex-shrink: 0; }
-  button[type=submit] { background: var(--acento); color: #fff; }
-  button:disabled { opacity: .4; cursor: default; }
-  #mic.grabando { background: var(--acento); color: #fff; animation: pulso 1s infinite; }
-  @keyframes pulso { 50% { transform: scale(1.08); } }
+
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--lienzo); color: var(--tinta); font: 15px/1.5 system-ui, sans-serif; }
+  [hidden] { display: none !important; }
+  button, textarea { font: inherit; }
+  button { cursor: pointer; }
+  button:disabled { cursor: default; }
+  a { color: var(--acento); }
+  :focus-visible { outline: 2px solid var(--acento); outline-offset: 3px; }
+  .solo-lectores { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+                    overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  .aplicacion { display: grid; grid-template-columns: 262px minmax(0, 1fr); height: 100dvh; }
+  .barra-lateral { display: flex; flex-direction: column; gap: 48px; padding: 32px 22px 24px;
+                   overflow-y: auto; background: var(--verde); color: #f9f7ef; }
+  .barra-lateral :focus-visible { outline-color: #efb59c; }
+  .marca { display: flex; align-items: center; gap: 12px; }
+  .marca-icono { display: grid; place-items: center; width: 42px; height: 42px; flex: 0 0 auto;
+                 border-radius: 12px; color: #f4d8c8; background: #315047; border: 1px solid #557167; }
+  .icono-ficha { display: inline-block; width: 14px; height: 17px; border: 1.5px solid currentColor;
+                 border-radius: 2px; position: relative; }
+  .icono-ficha::after { content: ""; position: absolute; top: 5px; left: 3px; right: 3px; height: 4px;
+                        border-block: 1px solid currentColor; }
+  .marca-nombre { display: block; font-size: 1.11rem; font-weight: 700; letter-spacing: -.025em; }
+  .marca-contexto { margin: 1px 0 0; color: #c1d0c4; font-size: .81rem; }
+  .ejemplos h2 { margin: 0 0 10px; color: #dbe5da; font-size: .8rem; font-weight: 650; }
+  .ejemplo { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center;
+             width: 100%; padding: 12px 11px; margin-top: 8px; text-align: left; color: inherit;
+             border: 1px solid #49665b; border-radius: 10px; background: #24443a; }
+  .ejemplo:hover:not(:disabled) { background: #33574a; border-color: #739487; }
+  .ejemplo strong { display: block; font-size: .84rem; font-weight: 650; }
+  .ejemplo small { display: block; margin-top: 2px; color: #c1d0c4; font-size: .76rem; }
+  .ejemplo > span:last-child { color: #edbaa3; font-size: 1.05rem; }
+  .ayuda-voz { display: flex; align-items: flex-start; gap: 11px; margin-top: auto; padding-top: 16px;
+               border-top: 1px solid #49665b; font-size: .8rem; }
+  .ayuda-voz strong { font-weight: 650; }
+  .ayuda-voz p { margin: 3px 0 0; color: #c1d0c4; }
+  .icono-microfono { position: relative; display: inline-block; width: 15px; height: 16px;
+                     flex: 0 0 auto; color: inherit; }
+  .icono-microfono::before { content: ""; position: absolute; top: 0; left: 5px; width: 5px; height: 9px;
+                             border: 1.5px solid currentColor; border-radius: 5px; }
+  .icono-microfono::after { content: ""; position: absolute; left: 2px; top: 5px; width: 11px; height: 8px;
+                            border: 1.5px solid currentColor; border-top: 0; border-radius: 0 0 6px 6px; }
+  .icono-microfono span { position: absolute; top: 13px; left: 7px; width: 1.5px; height: 3px;
+                         background: currentColor; }
+
+  .principal { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .encabezado { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+                min-height: 67px; padding: 12px clamp(20px, 4vw, 56px); border-bottom: 1px solid var(--borde);
+                background: var(--papel); }
+  .encabezado h2 { margin: 0; font-size: .94rem; font-weight: 680; }
+  .acciones-conversacion { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+  .nueva { padding: 6px 10px; border: 1px solid var(--borde); border-radius: 7px; color: var(--verde);
+           text-decoration: none; font-size: .8rem; font-weight: 650; background: var(--papel); }
+  .nueva:hover { background: var(--verde-claro); }
+
+  .historial { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; }
+  .historial-interior { display: flex; flex-direction: column; width: min(100%, var(--ancho-chat));
+                        min-height: 100%; margin: 0 auto; padding: 30px clamp(20px, 4vw, 44px); }
+  .bienvenida { display: grid; grid-template-columns: minmax(0, 1fr) minmax(160px, 28%); align-items: center;
+                gap: 25px; margin: auto 0; padding: clamp(26px, 4vw, 52px); min-height: 300px;
+                border: 1px solid var(--borde); border-radius: 24px; background: var(--papel);
+                box-shadow: 0 7px 25px #24392709; }
+  .bienvenida h1 { max-width: 16ch; margin: 0; color: var(--verde); font-family: Georgia, serif;
+                   font-size: clamp(2.35rem, 3.9vw, 3.7rem); font-weight: 400; line-height: 1.02; letter-spacing: -.05em; }
+  .bienvenida p { max-width: 39ch; margin: 17px 0 0; color: var(--tenue); font-size: 1rem; }
+  .ilustracion { display: grid; place-items: center; position: relative; aspect-ratio: 1; border-radius: 28px;
+                 background: #e8ede2; overflow: hidden; isolation: isolate; }
+  .ilustracion::before { content: ""; position: absolute; width: 69%; aspect-ratio: 1; border: 1px solid #c7d1c2;
+                         border-radius: 50%; box-shadow: 0 0 0 15px #eef1e850; z-index: -1; }
+  .hoja { position: absolute; width: 42%; height: 57%; border-radius: 7px; border: 1px solid #a0b3a1;
+          background: #b9c9b8; transform: rotate(-13deg) translate(-14%, 1%); }
+  .hoja-frontal { display: flex; flex-direction: column; padding: 10% 8%; gap: 9%;
+                  background: var(--papel); border-color: #a8b5a4; transform: rotate(9deg) translate(13%, -1%);
+                  box-shadow: 0 8px 12px #233e3122; }
+  .hoja-frontal::before { content: ""; width: 45%; height: 14%; margin-bottom: 12%;
+                          border-radius: 2px; background: #bc6952; }
+  .hoja-frontal span { height: 5%; width: 100%; border-radius: 2px; background: #a9b8aa; }
+  .hoja-frontal span:last-child { width: 63%; }
+
+  #chat { display: flex; flex-direction: column; gap: 25px; }
+  #chat:empty { display: none; }
+  .turno { display: flex; flex-direction: column; gap: 14px; }
+  .mensaje-grupo { display: flex; flex-direction: column; gap: 5px; align-items: flex-start; min-width: 0; }
+  .mensaje-vendedor { align-items: flex-end; }
+  .autor { display: flex; align-items: center; gap: 7px; font-size: .78rem; color: var(--tenue); font-weight: 650; }
+  .autor-icono { display: grid; place-items: center; width: 24px; height: 24px; color: var(--verde);
+                 background: var(--verde-claro); border-radius: 6px; }
+  .autor-icono .icono-ficha { width: 11px; height: 13px; }
+  .autor-icono .icono-ficha::after { inset: 3px 2px auto; height: 3px; }
+  .mensaje { max-width: min(100%, 700px); margin: 0; padding: 13px 15px; background: var(--papel);
+             border: 1px solid var(--borde); border-radius: 5px 14px 14px; white-space: pre-wrap;
+             overflow-wrap: anywhere; line-height: 1.6; }
+  .mensaje a { font-weight: 650; text-underline-offset: 2px; }
+  .mensaje-vendedor .mensaje { max-width: min(86%, 620px); border-color: transparent; color: #f9f7ef;
+                               background: var(--verde); border-radius: 14px 5px 14px 14px; }
+  .en-espera { align-self: flex-start; padding: 12px; background: var(--papel); border: 1px solid var(--borde);
+                border-radius: 5px 14px 14px; }
+  .en-espera::before { content: ""; display: block; width: 6px; height: 6px; margin-right: 24px;
+                       background: var(--acento); border-radius: 50%; box-shadow: 12px 0 var(--acento), 24px 0 var(--acento);
+                       animation: pulso 1.2s ease-in-out infinite alternate; }
+  @keyframes pulso { to { opacity: .35; } }
+
+  .evidencias { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 10px; }
+  .evidencias h2 { grid-column: 1 / -1; margin: 0; font-size: .82rem; font-weight: 680; color: var(--verde); }
+  .evidencia { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0;
+               padding: 12px 14px; background: var(--papel); border: 1px solid var(--borde);
+               border-left: 3px solid #7f9b87; border-radius: 10px; font-size: .86rem; }
+  .evidencia:nth-child(2):last-child { grid-column: 1 / -1; width: min(100%, 560px); }
+  .evidencia h3 { margin: 0; font-size: .86rem; font-weight: 690; }
+  .evidencia blockquote { margin: 0; padding: 3px 0; color: #48564c; line-height: 1.45;
+                          white-space: pre-wrap; overflow-wrap: anywhere; }
+  .evidencia a { display: inline-flex; align-items: center; gap: 6px; margin-top: auto; padding: 5px 8px;
+                 background: var(--verde-claro); color: var(--verde); border-radius: 6px;
+                 font-size: .79rem; font-weight: 680; text-decoration: none; }
+  .evidencia a:hover { text-decoration: underline; text-underline-offset: 2px; }
+  .herramientas { color: var(--tenue); font-size: .78rem; }
+  .herramientas summary { width: fit-content; cursor: pointer; }
+  .herramientas ul { margin: 5px 0 0; padding-left: 20px; overflow-wrap: anywhere; }
+  .panel-fichas { padding: 16px; background: var(--papel); border: 1px solid var(--borde); border-radius: 14px; }
+  .panel-fichas h2 { margin: 0 0 10px; color: var(--verde); font-size: 1rem; }
+  .panel-fichas p { margin: 0 0 12px; color: var(--tenue); font-size: .86rem; }
+  .opciones-fichas, .selectores-fichas {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 10px;
+  }
+  .opcion-ficha { display: flex; flex-direction: column; gap: 9px; align-items: flex-start;
+                  padding: 12px; border: 1px solid var(--borde); border-radius: 9px; background: var(--lienzo); }
+  .opcion-ficha:has(:checked) { border-color: #7f9b87; background: var(--verde-claro); }
+  .opcion-ficha h3 { flex: 1; margin: 0; font-size: .89rem; }
+  .opcion-ficha label { display: flex; align-items: center; gap: 7px; font-size: .8rem; cursor: pointer; }
+  .opcion-ficha input { width: 16px; height: 16px; margin: 0; accent-color: var(--verde); }
+  .panel-fichas .boton-comparar { margin-top: 12px; }
+  .selectores-fichas label { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: .85rem; }
+  .selectores-fichas select { width: 100%; min-height: 39px; padding: 6px; font: inherit; color: var(--tinta);
+                             background: var(--papel); border: 1px solid #aebdad; border-radius: 7px; }
+  .tabla-fichas { overflow-x: auto; }
+  .tabla-fichas table { width: 100%; min-width: 450px; table-layout: fixed; border-collapse: collapse; font-size: .85rem; }
+  .tabla-fichas :is(th, td) { vertical-align: top; text-align: left; padding: 10px; border: 1px solid var(--borde);
+                             overflow-wrap: anywhere; }
+  .tabla-fichas th:first-child { width: 23%; }
+  .tabla-fichas thead th { color: var(--verde); background: var(--verde-claro); }
+  .tabla-fichas tbody th { background: var(--lienzo); font-weight: 650; }
+  .tabla-fichas thead .nueva { display: block; width: fit-content; margin-top: 7px; white-space: normal; }
+  .datos-ficha { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+  .datos-ficha li { display: flex; flex-wrap: wrap; gap: 3px 8px; align-items: baseline; }
+  .fuente-ficha { color: var(--verde); font-size: .79rem; font-weight: 650; }
+  .sin-dato { color: var(--tenue); }
+  .resumen-ficha { display: grid; grid-template-columns: minmax(90px, 1fr) 2fr; gap: 8px 12px;
+                   margin: 12px 0 0; font-size: .87rem; }
+  .resumen-ficha dt { color: var(--verde); font-weight: 670; }
+  .resumen-ficha dd { margin: 0; }
+  .producto-activo { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 8px;
+                     padding: 5px 9px; border-radius: 8px; background: var(--verde-claro);
+                     color: var(--verde); font-size: .82rem; }
+  .producto-activo button { margin-left: auto; background: none; border: none; color: var(--verde);
+                             text-decoration: underline; }
+
+  .pie { padding: 14px clamp(20px, 4vw, 44px) 15px; background: var(--lienzo); border-top: 1px solid var(--borde); }
+  .formulario { max-width: calc(var(--ancho-chat) - 88px); margin: 0 auto; }
+  .compositor { display: flex; flex-direction: column; gap: 8px; padding: 11px;
+                border: 1px solid #bec8bc; border-radius: 15px; background: var(--papel);
+                box-shadow: 0 3px 12px #2439270a; }
+  .compositor:focus-within { border-color: #7d927f; }
+  .compositor textarea { display: block; width: 100%; min-height: 52px; max-height: 180px; padding: 5px 7px;
+                        border: 0; background: transparent; color: var(--tinta); resize: vertical; line-height: 1.4; }
+  .compositor textarea::placeholder { color: var(--tenue); }
+  .compositor textarea:focus-visible { outline-offset: -1px; border-radius: 5px; }
+  .acciones { display: flex; justify-content: space-between; gap: 10px; }
+  .boton { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px;
+           padding: 7px 12px; border-radius: 8px; border: 1px solid transparent; font-size: .85rem; font-weight: 670; }
+  .boton-voz { background: var(--verde-claro); color: var(--verde); border-color: #d4e0d3; }
+  .boton-voz:hover:not(:disabled) { background: #d8e5d9; }
+  .boton-voz[aria-pressed="true"] { background: var(--acento-claro); color: var(--acento-oscuro);
+                                     border-color: #dcb3a4; }
+  .boton-voz[aria-pressed="true"] .icono-microfono::before { inset: 3px; width: auto; height: auto;
+                                                            border: 0; border-radius: 2px; background: currentColor; }
+  .boton-voz[aria-pressed="true"] .icono-microfono::after,
+  .boton-voz[aria-pressed="true"] .icono-microfono span { display: none; }
+  .boton-enviar { background: var(--acento); color: #fffefa; }
+  .boton-enviar:hover:not(:disabled) { background: var(--acento-oscuro); }
+  .boton:disabled, .ejemplo:disabled { opacity: .62; }
+  .estado { min-height: 1.3em; margin: 7px 2px 0; color: var(--tenue); font-size: .77rem; }
+  .estado[data-grabando="true"] { color: var(--acento-oscuro); font-weight: 700; }
+  .aviso { margin: 0 0 8px; padding: 8px 10px; background: var(--acento-claro); color: var(--acento-oscuro);
+           border-radius: 8px; font-size: .86rem; }
+
+  @media (max-width: 970px) {
+    .aplicacion { grid-template-columns: 216px minmax(0, 1fr); }
+    .barra-lateral { padding-inline: 16px; }
+    .bienvenida { grid-template-columns: minmax(0, 1fr) 130px; padding: 25px; }
+  }
+  @media (max-width: 700px) {
+    .aplicacion { grid-template-columns: minmax(0, 1fr); }
+    .barra-lateral, .ilustracion { display: none; }
+    .bienvenida { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .en-espera::before { animation: none; }
+  }
 </style>
 </head>
 <body>
-<header>
-  <h1>🥩🐟 Asistente de Fichas Técnicas</h1>
-  <p>Pregunta por un producto escribiendo o con una nota de voz</p>
-</header>
+<div class="aplicacion">
+  <aside class="barra-lateral" aria-label="Ayuda para consultar fichas">
+    <div class="marca">
+      <span class="marca-icono" aria-hidden="true"><span class="icono-ficha"></span></span>
+      <div>
+        <span class="marca-nombre">Fichas técnicas</span>
+        <p class="marca-contexto">Asistente de ventas</p>
+      </div>
+    </div>
 
-<div id="chat">
-  <div class="msg agente">¡Hola! Pregúntame por cualquier producto del catálogo: pesos, empaque, vida útil, origen… Puedes escribir o presionar 🎤 para hablar.</div>
+    <section class="ejemplos" aria-labelledby="titulo-ejemplos">
+      <h2 id="titulo-ejemplos">Ejemplos de consulta</h2>
+      <button type="button" class="ejemplo" data-pregunta="¿Cuánto pesa en promedio una caja de Brisket Swift Choice?">
+        <span><strong>Peso por caja</strong><small>Brisket Swift Choice</small></span><span aria-hidden="true">→</span>
+      </button>
+      <button type="button" class="ejemplo" data-pregunta="¿Cuál es la vida útil de la tilapia Panamei y a qué temperatura se conserva?">
+        <span><strong>Vida útil y conservación</strong><small>Tilapia Panamei</small></span><span aria-hidden="true">→</span>
+      </button>
+      <button type="button" class="ejemplo" data-pregunta="¿Qué pescados hay en el catálogo?">
+        <span><strong>Productos del catálogo</strong><small>Pescados disponibles</small></span><span aria-hidden="true">→</span>
+      </button>
+    </section>
+
+    <div class="ayuda-voz">
+      <span class="icono-microfono" aria-hidden="true"><span></span></span>
+      <div><strong>Nota de voz</strong><p>Pulsa Grabar voz, haz tu pregunta y vuelve a pulsar para enviarla.</p></div>
+    </div>
+  </aside>
+
+  <main class="principal" aria-labelledby="titulo-conversacion">
+    <header class="encabezado">
+      <h2 id="titulo-conversacion">Conversación</h2>
+      <div class="acciones-conversacion">
+        <button type="button" class="nueva" id="abrir-comparador">Comparar fichas</button>
+        <a class="nueva" id="nueva" href="/" hidden>Nueva conversación</a>
+      </div>
+    </header>
+
+    <div id="historial" class="historial">
+      <div class="historial-interior">
+        <section id="bienvenida" class="bienvenida">
+          <div>
+            <h1>¿Qué producto quieres consultar?</h1>
+            <p>Pregunta por peso, empaque, conservación o vida útil. Puedes abrir el PDF original desde la evidencia de la respuesta.</p>
+          </div>
+          <div class="ilustracion" aria-hidden="true">
+            <span class="hoja"></span>
+            <span class="hoja hoja-frontal"><span></span><span></span><span></span></span>
+          </div>
+        </section>
+        <div id="chat" role="log" aria-label="Mensajes de la conversación" aria-live="polite" aria-relevant="additions"></div>
+      </div>
+    </div>
+
+    <footer class="pie">
+      <form id="formulario" class="formulario">
+        <p id="aviso" class="aviso" role="alert" hidden></p>
+        <div id="producto-activo" class="producto-activo" hidden>
+          <span id="producto-activo-nombre"></span>
+          <button type="button" id="quitar-producto">Quitar selección</button>
+        </div>
+        <div class="compositor">
+          <label class="solo-lectores" for="entrada">Pregunta sobre un producto</label>
+          <textarea id="entrada" rows="2" placeholder="Escribe una pregunta sobre un producto…" aria-describedby="estado"></textarea>
+          <div class="acciones">
+            <button type="button" id="mic" class="boton boton-voz" aria-pressed="false">
+              <span class="icono-microfono" aria-hidden="true"><span></span></span><span id="etiqueta-mic">Grabar voz</span>
+            </button>
+            <button type="submit" id="enviar" class="boton boton-enviar" disabled>
+              Enviar <span aria-hidden="true">↑</span>
+            </button>
+          </div>
+        </div>
+        <p id="estado" class="estado" role="status">Intro para enviar · Mayús + Intro para una nueva línea</p>
+      </form>
+    </footer>
+  </main>
 </div>
 
-<form id="formulario">
-  <button type="button" id="mic" title="Grabar nota de voz">🎤</button>
-  <input id="entrada" placeholder="Ej: ¿cuánto pesa la caja de entraña?" autocomplete="off">
-  <button type="submit" id="enviar" title="Enviar">➤</button>
-</form>
-
 <script>
-  // Cada pestaña tiene su propia conversación (memoria separada en el agente)
   const SESSION_ID = "web-" + Math.random().toString(36).slice(2, 10);
-
+  const formulario = document.getElementById("formulario");
+  const bienvenida = document.getElementById("bienvenida");
+  const historial = document.getElementById("historial");
   const chat = document.getElementById("chat");
+  const nueva = document.getElementById("nueva");
+  const botonComparar = document.getElementById("abrir-comparador");
+  const contexto = document.getElementById("producto-activo");
+  const nombreActivo = document.getElementById("producto-activo-nombre");
+  const quitarProducto = document.getElementById("quitar-producto");
   const entrada = document.getElementById("entrada");
   const botonMic = document.getElementById("mic");
+  const etiquetaMic = document.getElementById("etiqueta-mic");
   const botonEnviar = document.getElementById("enviar");
-  let grabadora = null, pedazos = [], grabando = false;
+  const aviso = document.getElementById("aviso");
+  const estado = document.getElementById("estado");
+  const ejemplos = document.querySelectorAll("[data-pregunta]");
+  const mensajesEstado = {
+    listo: "Intro para enviar · Mayús + Intro para una nueva línea",
+    permiso: "Esperando permiso para usar el micrófono…",
+    grabando: "Grabando. Pulsa Detener y enviar al terminar.",
+    consulta: "Consultando las fichas técnicas…",
+    audio: "Procesando la nota de voz…",
+    catalogo: "Abriendo el catálogo…",
+    ficha: "Leyendo la ficha seleccionada…",
+    comparacion: "Preparando la comparación…",
+  };
+  let actividad = "listo";
+  let grabadora = null;
+  let productoActivo = null;
 
-  function escaparHTML(texto) {
-    return texto.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  function actualizarControles(siguiente = actividad) {
+    actividad = siguiente;
+    const listo = actividad === "listo";
+    const grabando = actividad === "grabando";
+    entrada.disabled = !listo;
+    botonEnviar.disabled = !listo || !entrada.value.trim();
+    botonMic.disabled = !listo && !grabando;
+    botonMic.setAttribute("aria-pressed", String(grabando));
+    etiquetaMic.textContent = grabando ? "Detener y enviar" : "Grabar voz";
+    ejemplos.forEach(ejemplo => { ejemplo.disabled = !listo; });
+    const mensaje = mensajesEstado[actividad];
+    if (estado.textContent !== mensaje) estado.textContent = mensaje;
+    estado.dataset.grabando = String(grabando);
+    bienvenida.hidden = chat.childElementCount > 0;
+    nueva.hidden = !listo || !chat.childElementCount;
+    botonComparar.disabled = !listo;
+    quitarProducto.disabled = !listo;
+    contexto.hidden = !productoActivo;
+    if (productoActivo) nombreActivo.textContent = "Próxima pregunta sobre " + productoActivo.producto;
   }
 
-  function agregar(texto, clase, conFormato = false) {
-    const div = document.createElement("div");
-    div.className = clase;
-    let html = escaparHTML(texto);
-    if (conFormato) {
-      html = html
-        .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")                          // **negrita**
-        .replace(/(https?:\/\/[^\s)]+)/g, '<a href="$1" target="_blank">$1</a>');  // links clicables
+  function mostrarAviso(texto = "") {
+    aviso.textContent = texto;
+    aviso.hidden = !texto;
+  }
+
+  function desplazarAlFinal() {
+    historial.scrollTop = historial.scrollHeight;
+  }
+
+  function imprimirRespuesta(contenedor, texto) {
+    const formato = /\*\*([^*\n]+)\*\*|(https?:\/\/[^\s<>()"']+)/g;
+    let inicio = 0;
+    for (const coincidencia of texto.matchAll(formato)) {
+      contenedor.append(document.createTextNode(texto.slice(inicio, coincidencia.index)));
+      if (coincidencia[1]) {
+        const fuerte = document.createElement("strong");
+        imprimirRespuesta(fuerte, coincidencia[1]);
+        contenedor.append(fuerte);
+      } else {
+        const textoUrl = coincidencia[2].replace(/[.,;!?]+$/, "");
+        const enlace = document.createElement("a");
+        enlace.href = textoUrl;
+        enlace.textContent = /\/fichas\/[^/?#]+\.pdf(?:[?#]|$)/i.test(textoUrl) ? "Abrir PDF" : textoUrl;
+        enlace.target = "_blank";
+        enlace.rel = "noopener";
+        contenedor.append(enlace, document.createTextNode(coincidencia[2].slice(textoUrl.length)));
+      }
+      inicio = coincidencia.index + coincidencia[0].length;
     }
-    div.innerHTML = html;
-    chat.appendChild(div);
-    chat.scrollTop = chat.scrollHeight;
-    return div;
+    contenedor.append(document.createTextNode(texto.slice(inicio)));
   }
 
-  function ocupado(si) {
-    botonEnviar.disabled = si;
-    botonMic.disabled = si;
-    entrada.disabled = si;
+  function agregarMensaje(turno, texto, autor, esAsistente = false) {
+    const grupo = document.createElement("div");
+    grupo.className = esAsistente ? "mensaje-grupo" : "mensaje-grupo mensaje-vendedor";
+    const etiqueta = document.createElement("span");
+    etiqueta.className = "autor";
+    if (esAsistente) {
+      const avatar = document.createElement("span");
+      avatar.className = "autor-icono";
+      avatar.setAttribute("aria-hidden", "true");
+      const icono = document.createElement("span");
+      icono.className = "icono-ficha";
+      avatar.append(icono);
+      etiqueta.append(avatar);
+    }
+    etiqueta.append(document.createTextNode(autor));
+    const mensaje = document.createElement("div");
+    mensaje.className = "mensaje";
+    if (esAsistente) {
+      const contenido = texto.replace(/^📄\s+(?=Ficha completa)/m, "").replace(/^Datos clave:$/m, "**Datos clave**");
+      imprimirRespuesta(mensaje, contenido);
+    } else {
+      mensaje.textContent = texto;
+    }
+    grupo.append(etiqueta, mensaje);
+    turno.append(grupo);
+    return mensaje;
   }
 
-  function mostrarRespuesta(datos) {
-    if (datos.transcripcion) agregar("🎤 " + datos.transcripcion, "msg vendedor");
-    (datos.herramientas || []).forEach(h => agregar("🔧 " + h, "meta"));
-    agregar(datos.respuesta, "msg agente", true);
+  function agregarEvidencias(turno, evidencias) {
+    if (!evidencias?.length) return;
+    const seccion = document.createElement("section");
+    seccion.className = "evidencias";
+    const titulo = document.createElement("h2");
+    titulo.textContent = evidencias.some(evidencia => evidencia.extracto)
+      ? "Evidencia de la ficha técnica" : "Ficha técnica consultada";
+    seccion.append(titulo);
+    for (const evidencia of evidencias) {
+      let enlace;
+      try {
+        const etiqueta = evidencia.pagina ? "Abrir PDF · página " + evidencia.pagina : "Abrir PDF completo";
+        enlace = enlaceFicha(evidencia.url_pdf, etiqueta);
+      } catch {
+        continue;
+      }
+
+      const tarjeta = document.createElement("article");
+      tarjeta.className = "evidencia";
+      const producto = document.createElement("h3");
+      producto.textContent = evidencia.producto;
+      tarjeta.append(producto);
+      if (evidencia.extracto) {
+        const extracto = document.createElement("blockquote");
+        extracto.textContent = evidencia.extracto;
+        tarjeta.append(extracto);
+      }
+      const icono = document.createElement("span");
+      icono.setAttribute("aria-hidden", "true");
+      icono.textContent = "↗";
+      enlace.append(icono);
+      tarjeta.append(enlace);
+      seccion.append(tarjeta);
+    }
+    if (seccion.childElementCount > 1) turno.append(seccion);
   }
 
-  async function llamar(url, opciones) {
-    const pensando = agregar("Consultando fichas…", "pensando");
-    ocupado(true);
+  function agregarHerramientas(turno, herramientas) {
+    if (!herramientas?.length) return;
+    const detalles = document.createElement("details");
+    detalles.className = "herramientas";
+    const etiqueta = document.createElement("summary");
+    etiqueta.textContent = "Herramientas utilizadas";
+    const lista = document.createElement("ul");
+    for (const herramienta of herramientas) {
+      const item = document.createElement("li");
+      item.textContent = herramienta;
+      lista.append(item);
+    }
+    detalles.append(etiqueta, lista);
+    turno.append(detalles);
+  }
+
+  function panelFichas(titulo) {
+    const panel = document.createElement("section");
+    panel.className = "panel-fichas";
+    const encabezado = document.createElement("h2");
+    encabezado.textContent = titulo;
+    encabezado.tabIndex = -1;
+    panel.append(encabezado);
+    return panel;
+  }
+
+  function botonFicha(etiqueta, accion, clases = "nueva") {
+    const boton = document.createElement("button");
+    boton.type = "button";
+    boton.className = clases;
+    boton.textContent = etiqueta;
+    boton.addEventListener("click", accion);
+    return boton;
+  }
+
+  function enlaceFicha(urlPdf, etiqueta) {
+    const url = new URL(urlPdf, window.location.href);
+    if (!["http:", "https:"].includes(url.protocol)) throw new Error("Enlace de ficha inválido");
+    const enlace = document.createElement("a");
+    enlace.className = "fuente-ficha";
+    enlace.textContent = etiqueta;
+    enlace.href = url.href;
+    enlace.target = "_blank";
+    enlace.rel = "noopener";
+    return enlace;
+  }
+
+  function mostrarDatos(celda, datos) {
+    if (!datos.length) {
+      celda.textContent = "Sin dato verificado";
+      celda.classList.add("sin-dato");
+      return;
+    }
+    const lista = document.createElement("ul");
+    lista.className = "datos-ficha";
+    for (const dato of datos) {
+      const item = document.createElement("li");
+      const fuente = enlaceFicha(dato.fuente.url_pdf, "Pág. " + dato.fuente.pagina + " ↗");
+      fuente.title = dato.fuente.extracto;
+      fuente.setAttribute("aria-label", "Abrir " + dato.fuente.producto + " en la página " + dato.fuente.pagina);
+      item.append(document.createTextNode(dato.valor), fuente);
+      lista.append(item);
+    }
+    celda.append(lista);
+  }
+
+  async function cargarPanel(accion, ruta, crearPanel, opciones) {
+    if (actividad !== "listo") return;
+    mostrarAviso();
+    actualizarControles(accion);
     try {
-      const r = await fetch(url, opciones);
-      if (!r.ok) throw new Error("Error " + r.status + ": " + await r.text());
-      mostrarRespuesta(await r.json());
-    } catch (e) {
-      agregar("⚠️ " + e.message, "msg agente");
+      const respuesta = await fetch(ruta, opciones);
+      if (!respuesta.ok) throw new Error("HTTP " + respuesta.status);
+      const panel = crearPanel(await respuesta.json());
+      const turno = document.createElement("article");
+      turno.className = "turno";
+      turno.append(panel);
+      chat.append(turno);
+      bienvenida.hidden = true;
+      panel.querySelector("h2").focus({ preventScroll: true });
+      desplazarAlFinal();
+    } catch {
+      mostrarAviso("No pudimos abrir las fichas. Intenta de nuevo.");
     } finally {
-      pensando.remove();
-      ocupado(false);
-      entrada.focus();
+      actualizarControles("listo");
     }
   }
 
-  // ---------- Pregunta por texto ----------
-  document.getElementById("formulario").addEventListener("submit", (e) => {
-    e.preventDefault();
-    const texto = entrada.value.trim();
-    if (!texto) return;
-    agregar(texto, "msg vendedor");
-    entrada.value = "";
-    llamar("/preguntar", {
+  function seleccionarFicha(id) {
+    cargarPanel("ficha", "/productos/" + encodeURIComponent(id) + "/ficha", ficha => {
+      const panel = panelFichas(ficha.producto);
+      const resumen = document.createElement("dl");
+      resumen.className = "resumen-ficha";
+      for (const campo of ficha.campos.filter(campo => campo.datos.length)) {
+        const etiqueta = document.createElement("dt");
+        etiqueta.textContent = campo.titulo;
+        const valor = document.createElement("dd");
+        mostrarDatos(valor, campo.datos);
+        resumen.append(etiqueta, valor);
+      }
+      panel.append(enlaceFicha(ficha.url_pdf, "Abrir ficha completa ↗"));
+      if (resumen.childElementCount) panel.append(resumen);
+      productoActivo = ficha;
+      return panel;
+    });
+  }
+
+  function panelComparacion(fichas) {
+    const panel = panelFichas("Comparación de fichas");
+    const contenedor = document.createElement("div");
+    contenedor.className = "tabla-fichas";
+    contenedor.tabIndex = 0;
+    contenedor.setAttribute("aria-label", "Tabla de comparación de fichas");
+    const tabla = document.createElement("table");
+    tabla.setAttribute("aria-label", "Comparación de atributos técnicos");
+    const encabezado = tabla.createTHead().insertRow();
+    const columnaAtributo = document.createElement("th");
+    columnaAtributo.scope = "col";
+    columnaAtributo.textContent = "Atributo";
+    encabezado.append(columnaAtributo);
+    for (const ficha of fichas) {
+      const columna = document.createElement("th");
+      columna.scope = "col";
+      columna.append(document.createTextNode(ficha.producto));
+      columna.append(botonFicha("Consultar ficha", () => seleccionarFicha(ficha.id)));
+      encabezado.append(columna);
+    }
+    const cuerpo = tabla.createTBody();
+    fichas[0].campos.forEach((campo, indice) => {
+      const fila = cuerpo.insertRow();
+      const atributo = document.createElement("th");
+      atributo.scope = "row";
+      atributo.textContent = campo.titulo;
+      fila.append(atributo);
+      for (const ficha of fichas) mostrarDatos(fila.insertCell(), ficha.campos[indice].datos);
+    });
+    contenedor.append(tabla);
+    panel.append(contenedor);
+    return panel;
+  }
+
+  function compararFichas(ids) {
+    if (ids.length !== 2 || ids[0] === ids[1]) return;
+    cargarPanel("comparacion", "/comparar", panelComparacion, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ texto, session_id: SESSION_ID }),
+      body: JSON.stringify({ ids }),
+    });
+  }
+
+  function panelSelector(productos) {
+    const panel = panelFichas("Comparar productos del catálogo");
+    const contenedor = document.createElement("div");
+    contenedor.className = "selectores-fichas";
+    const selectores = ["Primer producto", "Segundo producto"].map(etiqueta => {
+      const label = document.createElement("label");
+      const selector = document.createElement("select");
+      selector.append(new Option("Selecciona un producto", ""));
+      for (const producto of productos) selector.append(new Option(producto.producto, producto.id));
+      label.append(document.createTextNode(etiqueta), selector);
+      contenedor.append(label);
+      return selector;
+    });
+    const ids = () => selectores.map(selector => selector.value);
+    const comparar = botonFicha("Comparar seleccionados", () => compararFichas(ids()), "boton boton-enviar boton-comparar");
+    comparar.disabled = true;
+    for (const selector of selectores) {
+      selector.addEventListener("change", () => {
+        const [primero, segundo] = ids();
+        comparar.disabled = !primero || !segundo || primero === segundo;
+        for (const otro of selectores) {
+          const valorOpuesto = selectores.find(campo => campo !== otro).value;
+          for (const opcion of otro.options) {
+            opcion.disabled = Boolean(opcion.value && opcion.value === valorOpuesto);
+          }
+        }
+      });
+    }
+    panel.append(contenedor, comparar);
+    return panel;
+  }
+
+  function agregarVariantes(turno, opciones) {
+    if (opciones.length < 2) return;
+    const panel = panelFichas("Variantes encontradas");
+    const tarjetas = document.createElement("div");
+    tarjetas.className = "opciones-fichas";
+    const casillas = [];
+    const seleccionadas = () => casillas.filter(casilla => casilla.checked);
+    const comparar = botonFicha(
+      "Comparar seleccionados",
+      () => compararFichas(seleccionadas().map(casilla => casilla.value)),
+      "boton boton-enviar boton-comparar",
+    );
+    comparar.disabled = true;
+    for (const opcion of opciones) {
+      const tarjeta = document.createElement("article");
+      tarjeta.className = "opcion-ficha";
+      const nombre = document.createElement("h3");
+      nombre.textContent = opcion.producto;
+      const etiqueta = document.createElement("label");
+      const casilla = document.createElement("input");
+      casilla.type = "checkbox";
+      casilla.value = opcion.id;
+      casilla.setAttribute("aria-label", "Comparar " + opcion.producto);
+      casillas.push(casilla);
+      casilla.addEventListener("change", () => {
+        const completa = seleccionadas().length === 2;
+        comparar.disabled = !completa;
+        for (const candidata of casillas) candidata.disabled = completa && !candidata.checked;
+      });
+      etiqueta.append(casilla, document.createTextNode("Incluir en comparación"));
+      tarjeta.append(nombre, botonFicha("Consultar ficha", () => seleccionarFicha(opcion.id)), etiqueta);
+      tarjetas.append(tarjeta);
+    }
+    panel.append(tarjetas, comparar);
+    turno.append(panel);
+  }
+
+  botonComparar.addEventListener("click", () => cargarPanel("catalogo", "/productos", panelSelector));
+  quitarProducto.addEventListener("click", () => {
+    productoActivo = null;
+    actualizarControles();
+    entrada.focus();
+  });
+
+  async function consultar(url, opciones, texto = "") {
+    mostrarAviso();
+    const turno = document.createElement("article");
+    turno.className = "turno";
+    const mensajeUsuario = texto
+      ? agregarMensaje(turno, texto, "Tú")
+      : agregarMensaje(turno, "Nota de voz enviada", "Tú · nota de voz");
+    const esperando = document.createElement("div");
+    esperando.className = "en-espera";
+    esperando.setAttribute("aria-hidden", "true");
+    turno.append(esperando);
+    chat.append(turno);
+    actualizarControles(texto ? "consulta" : "audio");
+    desplazarAlFinal();
+    try {
+      const respuesta = await fetch(url, opciones);
+      if (!respuesta.ok) throw new Error("HTTP " + respuesta.status);
+      const datos = await respuesta.json();
+      if (typeof datos.respuesta !== "string") throw new Error("Respuesta incompleta");
+      esperando.remove();
+      if (datos.transcripcion) mensajeUsuario.textContent = datos.transcripcion;
+      const variantes = datos.opciones || [];
+      const contenido = variantes.length > 1
+        ? "Elige una ficha para consultarla o selecciona dos para compararlas."
+        : datos.respuesta;
+      agregarMensaje(turno, contenido, "Asistente", true);
+      agregarVariantes(turno, variantes);
+      agregarEvidencias(turno, datos.evidencias);
+      agregarHerramientas(turno, datos.herramientas);
+      productoActivo = null;
+      desplazarAlFinal();
+    } catch {
+      turno.remove();
+      if (texto) entrada.value = texto;
+      mostrarAviso(texto
+        ? "No pudimos completar la consulta. Tu pregunta sigue aquí para que puedas volver a enviarla."
+        : "No pudimos procesar la nota. Puedes grabarla de nuevo o escribir tu pregunta.");
+    } finally {
+      actualizarControles("listo");
+      entrada.focus({ preventScroll: true });
+    }
+  }
+
+  entrada.addEventListener("input", () => actualizarControles());
+  entrada.addEventListener("keydown", evento => {
+    if (evento.key !== "Enter" || evento.shiftKey || evento.isComposing) return;
+    evento.preventDefault();
+    if (!botonEnviar.disabled) formulario.requestSubmit();
+  });
+
+  ejemplos.forEach(ejemplo => {
+    ejemplo.addEventListener("click", () => {
+      if (actividad !== "listo") return;
+      mostrarAviso();
+      entrada.value = ejemplo.dataset.pregunta;
+      actualizarControles();
+      entrada.focus();
+      entrada.setSelectionRange(entrada.value.length, entrada.value.length);
     });
   });
 
-  // ---------- Pregunta por voz: clic para grabar, clic otra vez para enviar ----------
+  formulario.addEventListener("submit", evento => {
+    evento.preventDefault();
+    const texto = entrada.value.trim();
+    if (actividad !== "listo" || !texto) return;
+    entrada.value = "";
+    consultar("/preguntar", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ texto, session_id: SESSION_ID, id_producto: productoActivo?.id }),
+    }, texto);
+  });
+
+  function errorDeVoz(texto) {
+    grabadora = null;
+    mostrarAviso(texto);
+    actualizarControles("listo");
+    entrada.focus({ preventScroll: true });
+  }
+
   botonMic.addEventListener("click", async () => {
-    if (!grabando) {
-      try {
-        const microfono = await navigator.mediaDevices.getUserMedia({ audio: true });
-        grabadora = new MediaRecorder(microfono);
-        pedazos = [];
-        grabadora.ondataavailable = (e) => pedazos.push(e.data);
-        grabadora.onstop = () => {
-          microfono.getTracks().forEach(t => t.stop());
-          const tipo = grabadora.mimeType || "audio/webm";
-          const extension = tipo.includes("ogg") ? "ogg" : tipo.includes("mp4") ? "m4a" : "webm";
-          const datos = new FormData();
-          datos.append("archivo", new Blob(pedazos, { type: tipo }), "nota." + extension);
-          datos.append("session_id", SESSION_ID);
-          llamar("/audio", { method: "POST", body: datos });
-        };
-        grabadora.start();
-        grabando = true;
-        botonMic.classList.add("grabando");
-        botonMic.textContent = "⏹";
-        botonMic.title = "Detener y enviar";
-      } catch (e) {
-        agregar("⚠️ No pude acceder al micrófono: " + e.message, "msg agente");
+    if (actividad === "grabando") {
+      if (grabadora?.state === "recording") {
+        actualizarControles("audio");
+        grabadora.stop();
       }
-    } else {
-      grabando = false;
-      botonMic.classList.remove("grabando");
-      botonMic.textContent = "🎤";
-      botonMic.title = "Grabar nota de voz";
-      grabadora.stop();
+      return;
+    }
+    if (actividad !== "listo") return;
+
+    mostrarAviso();
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      errorDeVoz("El micrófono no está disponible en esta pestaña. Abre la app desde localhost o escribe tu pregunta.");
+      return;
+    }
+    actualizarControles("permiso");
+    let flujo;
+    try {
+      flujo = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const grabacion = new MediaRecorder(flujo);
+      const pedazos = [];
+      const liberarMicrofono = () => flujo.getTracks().forEach(pista => pista.stop());
+      grabacion.addEventListener("dataavailable", evento => {
+        if (evento.data.size) pedazos.push(evento.data);
+      });
+      grabacion.addEventListener("error", () => {
+        liberarMicrofono();
+        if (grabadora === grabacion) errorDeVoz("Se interrumpió la grabación. Inténtalo de nuevo o escribe tu pregunta.");
+      });
+      grabacion.addEventListener("stop", () => {
+        liberarMicrofono();
+        if (grabadora !== grabacion) return;
+        grabadora = null;
+        const tipo = grabacion.mimeType || pedazos[0]?.type || "audio/webm";
+        const archivo = new Blob(pedazos, { type: tipo });
+        if (!archivo.size) {
+          errorDeVoz("La nota quedó vacía. Puedes grabarla de nuevo o escribir tu pregunta.");
+          return;
+        }
+        const extension = tipo.includes("ogg") ? "ogg" : tipo.includes("mp4") ? "m4a" : "webm";
+        const datos = new FormData();
+        datos.append("archivo", archivo, "nota." + extension);
+        datos.append("session_id", SESSION_ID);
+        if (productoActivo) datos.append("id_producto", productoActivo.id);
+        consultar("/audio", { method: "POST", body: datos });
+      });
+      grabadora = grabacion;
+      grabacion.start();
+      actualizarControles("grabando");
+      botonMic.focus();
+    } catch {
+      flujo?.getTracks().forEach(pista => pista.stop());
+      errorDeVoz("No pudimos acceder al micrófono. Revisa los permisos del navegador o escribe tu pregunta.");
     }
   });
 </script>

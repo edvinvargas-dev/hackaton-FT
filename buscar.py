@@ -30,17 +30,21 @@ def puntaje(frase, consulta):
 def buscar_producto(consulta, top=3):
     q = normalizar(consulta)
     resultados = []
+    exactos = 0
     for p in catalogo:
         frases = p["sinonimos"] + [p["producto"], p["proveedor"]]        
-        mejor = max(puntaje(normalizar(f), q) for f in frases)
+        exacto = q in (normalizar(p["producto"]), normalizar(p["id"]))
+        if exacto:
+            exactos += 1
+        mejor = 100.0 if exacto else max(puntaje(normalizar(f), q) for f in frases)
         resultados.append({"id": p["id"], "producto": p["producto"], "puntaje": round(mejor, 1)})
 
     resultados.sort(key=lambda r: r["puntaje"], reverse=True)
     candidatos = resultados[:top]
 
-    if candidatos[0]["puntaje"] < UMBRAL_MINIMO:
+    if not resultados or resultados[0]["puntaje"] < UMBRAL_MINIMO:
         estado = "no_encontrado"
-    elif candidatos[0]["puntaje"] - candidatos[1]["puntaje"] < MARGEN_DUDA:
+    elif exactos != 1 and len(resultados) > 1 and resultados[0]["puntaje"] - resultados[1]["puntaje"] < MARGEN_DUDA:
         estado = "ambiguo"
     else:
         estado = "encontrado"

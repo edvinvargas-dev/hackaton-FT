@@ -1,18 +1,25 @@
+from functools import lru_cache
 from pathlib import Path
 import pdfplumber
 
-carpeta_pdfs = Path("fichas")
-carpeta_textos = Path("textos")
 
-for pdf_path in carpeta_pdfs.glob("*.pdf"):          # 1) todos los archivos que terminan en .pdf
-    with pdfplumber.open(pdf_path) as pdf:
-        paginas = []
-        for pagina in pdf.pages:                     # 2) pdf.pages es la lista de páginas
-            texto = pagina.extract_text()            # 3) extrae el texto de esa página
-            paginas.append(texto or "")
+def extraer_paginas(ruta_pdf):
+    ruta = Path(ruta_pdf).resolve()
+    estado = ruta.stat()
+    revision = (estado.st_ino, estado.st_size, estado.st_mtime_ns, estado.st_ctime_ns)
+    return list(_extraer_paginas(ruta, revision))
 
-    texto_completo = "\n".join(paginas)
 
-    salida = carpeta_textos / (pdf_path.stem + ".txt")   # 4) .stem = nombre sin extensión
-    salida.write_text(texto_completo, encoding="utf-8")
-    print(f"OK: {pdf_path.name} -> {salida.name} ({len(texto_completo)} caracteres)")
+@lru_cache(maxsize=128)
+def _extraer_paginas(ruta_pdf, revision):
+    """Reutiliza el texto de la misma revisión manteniendo la numeración del PDF."""
+    with pdfplumber.open(ruta_pdf) as pdf:
+        return tuple(pagina.extract_text() or "" for pagina in pdf.pages)
+
+
+if __name__ == "__main__":
+    for pdf_path in Path("fichas").glob("*.pdf"):
+        texto_completo = "\n".join(extraer_paginas(pdf_path))
+        salida = Path("textos") / (pdf_path.stem + ".txt")
+        salida.write_text(texto_completo, encoding="utf-8")
+        print(f"OK: {pdf_path.name} -> {salida.name} ({len(texto_completo)} caracteres)")
