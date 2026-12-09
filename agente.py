@@ -232,12 +232,27 @@ def crear_agente(modelo=MODELO):
 
 agente = crear_agente()
 
+
+
 PREGUNTA_PESO_TARIMA = re.compile(
     r"\b(?:cuanto pesa|peso(?: total| neto)? de)(?: en total)?"
     r"(?: en (?:libras|lb|kilos|kilogramos|kg))? (?:una tarima|un palet|un pallet)"
     r"\b(?: complet[ao])?(?: de (?:este|ese) producto)?"
 )
 
+# Mensajes de cortesía: se responden sin llamar al modelo (rápido, gratis y sin riesgo de que busque fichas)
+CORTESIAS = {
+    "hola": "¡Hola! ¿Qué producto necesitas consultar?",
+    "buenas": "¡Hola! ¿Qué producto necesitas consultar?",
+    "buenos dias": "¡Buenos días! ¿Qué producto necesitas consultar?",
+    "buenas tardes": "¡Buenas tardes! ¿Qué producto necesitas consultar?",
+    "buenas noches": "¡Buenas noches! ¿Qué producto necesitas consultar?",
+    "hey": "¡Hola! ¿Qué producto necesitas consultar?",
+    "que tal": "¡Hola! ¿Qué producto necesitas consultar?",
+    "gracias": "¡Con gusto! ¿Necesitas consultar otro producto?",
+    "muchas gracias": "¡Con gusto! ¿Necesitas consultar otro producto?",
+    "ok": "Perfecto. ¿Necesitas consultar otro producto?",
+}
 
 def peso_tarima_sin_datos(consulta, fichas, mensajes):
     """Resuelve la falta de datos en una consulta directa por el peso de una tarima."""
@@ -280,8 +295,14 @@ def consultar(texto, session_id="consola", *, id_producto=None, agente_a_usar=No
             "evidencias": [],
             "opciones": variantes,
         }
+    elif consulta_normalizada in CORTESIAS:
+        respuesta_local = {
+            "respuesta": CORTESIAS[consulta_normalizada],
+            "herramientas": [],
+            "evidencias": [],
+        }
     elif id_producto in PRODUCTOS and PREGUNTA_PESO_TARIMA.fullmatch(consulta_normalizada):
-        # Solo anticipa la respuesta si la pregunta se refiere a la ficha seleccionada.
+    # Solo anticipa la respuesta si la pregunta se refiere a la ficha seleccionada.
         historial = (agente_a_usar or agente).get_state(config).values.get("messages", [])
         producto = PRODUCTOS[id_producto]
         _, ficha = leer_ficha(producto, link_pdf(producto))
