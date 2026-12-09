@@ -44,3 +44,26 @@ Usa `docker compose ps` para comprobar el estado y `docker compose down` para de
 FastAPI sirve el chat y los PDF. El agente de LangChain busca en el catálogo con RapidFuzz y consulta el texto extraído con pdfplumber. OpenRouter conecta GPT‑4.1 mini para las respuestas y Whisper para transcribir las notas de voz. La comparación se ejecuta localmente y MLflow registra las trazas del agente.
 
 Para agregar una ficha, guarda el PDF en `fichas/`, crea su entrada en `catalogo.json` y reconstruye la API con `docker compose up -d --build`. El comparador muestra los atributos que puede verificar.
+
+## 🧪 Por qué GPT‑4.1 mini
+
+Comparamos cuatro modelos con 15 casos de prueba del problema real: datos de las fichas, variantes ambiguas, preguntas de seguimiento, temas fuera del catálogo y un vendedor que insiste con un dato falso. El script `evaluacion.py` corre los casos y registra en MLflow los aciertos, la latencia y el costo de cada modelo (experimento `evaluacion-modelos`).
+
+| Modelo | Aciertos | Latencia promedio | Costo por consulta |
+|---|---|---|---|
+| GPT‑4o mini | 13/15 | 4.7 s | $0.0020 |
+| **GPT‑4.1 mini** ✅ | **15/15** | 5.1 s | **$0.0031** |
+| GPT‑4.1 | 15/15 | 2.5 s | $0.0113 |
+| Llama 3.3 70B | 11/15 | 1.9 s | $0.0042 |
+
+- **Calidad:** GPT‑4.1 mini empata con GPT‑4.1 en aciertos. En una ficha técnica, un dato equivocado puede costar una venta, así que la calidad es el criterio principal.
+- **Costo:** cuesta 3.6 veces menos que GPT‑4.1 con la misma precisión, unos $3 frente a $11 por cada 1,000 consultas.
+- **Latencia:** unos 5 segundos por respuesta. Si se necesita más velocidad, GPT‑4.1 responde en la mitad del tiempo con un costo mayor.
+- **Privacidad:** un modelo abierto permitiría procesar las fichas localmente, pero Llama 3.3 70B eligió variantes sin preguntar al vendedor y no sostuvo el dato de la ficha cuando el vendedor insistió con uno falso.
+- **GPT‑4o mini** falló dos casos al entrar en ciclos de llamadas a herramientas, que el límite del agente (`ModelCallLimitMiddleware`) detuvo.
+
+Para repetir la evaluación con los servicios levantados, ejecuta `python evaluacion.py`. Es una evaluación inicial de una sola corrida; el script permite agregar casos y repetirla.
+
+## 📄 Licencia
+
+Código bajo licencia [MIT](LICENSE).
