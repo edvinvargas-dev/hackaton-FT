@@ -179,12 +179,6 @@ Glosario (las fichas usan términos técnicos y vienen en inglés o español):
 """
 
 # ---------- EL AGENTE ----------
-llm = ChatOpenAI(
-    model=MODELO,
-    base_url="https://openrouter.ai/api/v1",
-    api_key=os.getenv("OPENROUTER_API_KEY"),
-    temperature=0,
-)
 
 class ContextoConsulta(TypedDict, total=False):
     id_producto: str | None
@@ -214,18 +208,29 @@ def instrucciones_segun_seleccion(request: ModelRequest) -> str:
     )
 
 
-agente = create_agent(
-    model=llm,
-    tools=[buscar_producto, obtener_ficha, listar_productos],
-    context_schema=ContextoConsulta,
-    middleware=[
-        responder_sin_modelo,
-        instrucciones_segun_seleccion,
-        ModelCallLimitMiddleware(run_limit=12, exit_behavior="error"),
-    ],
-    checkpointer=InMemorySaver(),   # memoria: recuerda la conversación
-    response_format=ToolStrategy(RespuestaDocumentada),
-)
+def crear_agente(modelo=MODELO):
+    """Crea el agente con el modelo indicado (también lo usa evaluacion.py)."""
+    llm = ChatOpenAI(
+        model=modelo,
+        base_url="https://openrouter.ai/api/v1",
+        api_key=os.getenv("OPENROUTER_API_KEY"),
+        temperature=0,
+    )
+    return create_agent(
+        model=llm,
+        tools=[buscar_producto, obtener_ficha, listar_productos],
+        context_schema=ContextoConsulta,
+        middleware=[
+            responder_sin_modelo,
+            instrucciones_segun_seleccion,
+            ModelCallLimitMiddleware(run_limit=12, exit_behavior="error"),
+        ],
+        checkpointer=InMemorySaver(),   # memoria: recuerda la conversación
+        response_format=ToolStrategy(RespuestaDocumentada),
+    )
+
+
+agente = crear_agente()
 
 PREGUNTA_PESO_TARIMA = re.compile(
     r"\b(?:cuanto pesa|peso(?: total| neto)? de)(?: en total)?"
@@ -261,7 +266,7 @@ def peso_tarima_sin_datos(consulta, fichas, mensajes):
     return respuesta, evidencias
 
 
-def consultar(texto, session_id="consola", *, id_producto=None):
+def consultar(texto, session_id="consola", *, id_producto=None, agente_a_usar=None):
     """Manda una pregunta al agente. Cada session_id tiene su propia memoria."""
     config = {"configurable": {"thread_id": session_id}}
     consulta_normalizada = normalizar(texto)
@@ -277,7 +282,7 @@ def consultar(texto, session_id="consola", *, id_producto=None):
         }
     elif id_producto in PRODUCTOS and PREGUNTA_PESO_TARIMA.fullmatch(consulta_normalizada):
         # Solo anticipa la respuesta si la pregunta se refiere a la ficha seleccionada.
-        historial = agente.get_state(config).values.get("messages", [])
+        historial = (agente_a_usar or agente).get_state(config).values.get("messages", [])
         producto = PRODUCTOS[id_producto]
         _, ficha = leer_ficha(producto, link_pdf(producto))
         peso_sin_datos = peso_tarima_sin_datos(consulta_normalizada, {id_producto: ficha}, historial)
@@ -288,7 +293,7 @@ def consultar(texto, session_id="consola", *, id_producto=None):
     contexto = {"id_producto": id_producto}
     if respuesta_local is not None:
         contexto["respuesta_local"] = respuesta_local["respuesta"]
-    resultado = agente.invoke({"messages": [("user", texto)]}, config, context=contexto)
+    resultado = (agente_a_usar or agente).invoke({"messages": [("user", texto)]}, config, context=contexto)
     if respuesta_local is not None:
         return respuesta_local
 
