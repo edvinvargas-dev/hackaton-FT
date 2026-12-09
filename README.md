@@ -44,3 +44,13 @@ Usa `docker compose ps` para comprobar el estado y `docker compose down` para de
 FastAPI sirve el chat y los PDF. El agente de LangChain busca en el catálogo con RapidFuzz y consulta el texto extraído con pdfplumber. OpenRouter conecta GPT‑4.1 mini para las respuestas y Whisper para transcribir las notas de voz. La comparación se ejecuta localmente y MLflow registra las trazas del agente.
 
 Para agregar una ficha, guarda el PDF en `fichas/`, crea su entrada en `catalogo.json` y reconstruye la API con `docker compose up -d --build`. El comparador muestra los atributos que puede verificar.
+
+## Transcripción local con Whisper
+
+Para activar el servicio de voz en Docker, ejecutar:
+
+    docker compose -f docker-compose.yml -f compose.whisper-local.yml up -d --build
+
+En la primera grabación, Faster Whisper descarga el modelo base y lo
+guarda en un volumen de Docker. El audio se transcribe en el equipo.
+OpenRouter sigue configurándose en .env para las consultas del chat.
