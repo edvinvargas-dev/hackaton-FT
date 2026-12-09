@@ -2,7 +2,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from pdfminer.pdfexceptions import PDFException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from extraer import extraer_paginas
 
@@ -25,11 +25,16 @@ class ReferenciaFicha(BaseModel):
 
 
 class RespuestaDocumentada(BaseModel):
-    """Entrega la respuesta y sus referencias tras consultar las fichas pertinentes."""
+    """Respuesta final para el vendedor.
+    Si el mensaje es un saludo, conversación, algo fuera de tema, o pides aclarar qué producto
+    necesita, responde directo SIN consultar fichas y deja referencias vacías.
+    Si la respuesta incluye datos técnicos de un producto, incluye las referencias de la ficha consultada."""
 
     respuesta: str
-    referencias: list[ReferenciaFicha]
-
+    referencias: list[ReferenciaFicha] = Field(
+        default_factory=list,
+        description="Citas de la ficha consultada. Lista vacía si la respuesta no tiene datos técnicos.",
+    )
 
 def leer_ficha(producto, url_pdf):
     """Prepara el texto numerado y guarda las mismas líneas para validar las citas."""
