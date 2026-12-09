@@ -21,6 +21,16 @@ def a_mp3(ruta):
 
 
 def transcribir(ruta_audio):
+    url_local = os.getenv("WHISPER_LOCAL_URL")
+    if url_local:
+        respuesta = requests.post(
+            url_local,
+            data=Path(ruta_audio).read_bytes(),
+            headers={"Content-Type": "application/octet-stream"},
+            timeout=(5, 240),
+        )
+        respuesta.raise_for_status()
+        return respuesta.json()["text"]
     ruta = a_mp3(ruta_audio)
     audio_b64 = base64.b64encode(ruta.read_bytes()).decode("utf-8")   # el audio viaja como texto
 

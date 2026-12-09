@@ -1,0 +1,13 @@
+services:
+  api:
+    environment:
+      WHISPER_LOCAL_URL: http://whisper-local:8080/transcribir
+    depends_on:
+      - whisper-local
+  whisper-local:
+    build: ./whisper_local
+    volumes:
+      - modelos_whisper:/modelos
+
+volumes:
+  modelos_whisper:
