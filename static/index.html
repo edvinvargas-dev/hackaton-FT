@@ -224,6 +224,7 @@
     .en-espera::before { animation: none; }
   }
 </style>
+<link rel="stylesheet" href="/static/resumen-tecnico.css">
 </head>
 <body>
 <div class="aplicacion">
@@ -260,6 +261,7 @@
       <h2 id="titulo-conversacion">Conversación</h2>
       <div class="acciones-conversacion">
         <button type="button" class="nueva" id="abrir-comparador">Comparar fichas</button>
+        <button type="button" class="nueva" id="abrir-resumen" aria-controls="panel-resumen" aria-expanded="false" hidden>Resumen</button>
         <a class="nueva" id="nueva" href="/" hidden>Nueva conversación</a>
       </div>
     </header>
@@ -303,9 +305,56 @@
       </form>
     </footer>
   </main>
+
+  <aside class="panel-resumen" id="panel-resumen" aria-labelledby="titulo-panel-resumen" hidden>
+    <header class="resumen-cabecera">
+      <div class="resumen-cabecera-linea">
+        <h2 id="titulo-panel-resumen">Resumen técnico</h2>
+        <button type="button" class="nueva" id="cerrar-resumen">Cerrar</button>
+      </div>
+      <div class="resumen-cabecera-linea">
+        <p id="resumen-cantidad" role="status"></p>
+        <button type="button" class="nueva" id="editar-titulo-resumen" aria-expanded="false"
+                aria-controls="resumen-editar" hidden>Editar título</button>
+      </div>
+      <label class="resumen-titulo-editar" id="resumen-editar" hidden>
+        Título del documento
+        <input id="titulo-resumen-personalizado" type="text" maxlength="120" autocomplete="off">
+      </label>
+    </header>
+    <div class="resumen-desplazable">
+      <p class="resumen-vacio" id="resumen-vacio">Agrega respuestas, citas o comparaciones desde el chat.</p>
+      <article class="resumen-papel" id="resumen-papel" aria-label="Vista previa del resumen" hidden></article>
+    </div>
+    <footer class="resumen-pie" id="resumen-pie" hidden>
+      <div class="resumen-pie-acciones">
+        <button type="button" class="boton boton-enviar" id="descargar-resumen">Descargar PDF</button>
+        <button type="button" class="nueva" id="ver-pdf-resumen">Ver PDF</button>
+        <a class="nueva" id="compartir-resumen" target="_blank" rel="noopener">WhatsApp ↗</a>
+      </div>
+      <p id="resumen-estado" role="status"></p>
+    </footer>
+  </aside>
 </div>
 
-<script>
+<dialog class="resumen-pdf-dialog" id="dialogo-pdf-resumen" aria-labelledby="titulo-dialogo-pdf">
+  <form method="dialog" class="resumen-cabecera resumen-cabecera-linea">
+    <strong id="titulo-dialogo-pdf">Vista previa del PDF</strong>
+    <button class="nueva">Cerrar vista previa</button>
+  </form>
+  <iframe id="marco-pdf-resumen" name="vista-pdf-resumen" title="Documento de resumen técnico"></iframe>
+</dialog>
+
+<form id="formulario-pdf-resumen" method="post" action="/resumen-tecnico/documento" hidden>
+  <input type="hidden" name="datos">
+  <input type="hidden" name="modo">
+</form>
+<iframe id="marco-descarga-resumen" name="descarga-pdf-resumen" title="Descarga del resumen técnico" hidden></iframe>
+
+<script type="module">
+  import { iniciarResumenTecnico } from "/static/resumen-tecnico.js";
+
+  const resumenTecnico = iniciarResumenTecnico({ botonFicha, enlaceFicha });
   const SESSION_ID = "web-" + Math.random().toString(36).slice(2, 10);
   const formulario = document.getElementById("formulario");
   const bienvenida = document.getElementById("bienvenida");
@@ -449,7 +498,11 @@
       icono.setAttribute("aria-hidden", "true");
       icono.textContent = "↗";
       enlace.append(icono);
-      tarjeta.append(enlace);
+      const acciones = document.createElement("div");
+      acciones.className = "acciones-turno";
+      acciones.append(enlace);
+      if (evidencia.extracto) acciones.append(resumenTecnico.evidencia(evidencia, tarjeta));
+      tarjeta.append(acciones);
       seccion.append(tarjeta);
     }
     if (seccion.childElementCount > 1) turno.append(seccion);
@@ -605,7 +658,7 @@
       for (const ficha of fichas) mostrarDatos(fila.insertCell(), ficha.campos[indice].datos);
     });
     contenedor.append(tabla);
-    panel.append(contenedor);
+    panel.append(contenedor, resumenTecnico.comparacion(fichas, panel));
     return panel;
   }
 
@@ -722,7 +775,14 @@
       agregarMensaje(turno, contenido, "Asistente", true);
       agregarVariantes(turno, variantes);
       agregarEvidencias(turno, datos.evidencias);
-      if (variantes.length < 2 && datos.evidencias?.length) agregarWhatsApp(turno, datos.respuesta);
+      if (variantes.length < 2 && (datos.evidencias?.length || datos.herramientas?.length)) {
+        const acciones = document.createElement("div");
+        acciones.className = "acciones-turno";
+        const agregar = resumenTecnico.respuesta(datos.respuesta, mensajeUsuario.textContent, datos.evidencias || [], turno);
+        if (agregar) acciones.append(agregar);
+        if (datos.evidencias?.length) agregarWhatsApp(acciones, datos.respuesta);
+        if (acciones.childElementCount) turno.append(acciones);
+      }
       agregarHerramientas(turno, datos.herramientas);
       productoActivo = null;
       desplazarAlFinal();

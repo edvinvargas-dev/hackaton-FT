@@ -9,6 +9,7 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
+from langchain_openai import ChatOpenAI
 
 import buscar
 from extraer import extraer_paginas
@@ -18,10 +19,10 @@ class ConsolidacionTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         with patch.dict(os.environ, {"OPENROUTER_API_KEY": "prueba", "MLFLOW_TRACKING_URI": ""}):
-            from agente import agente, llm
+            from agente import agente
             from api import app
         cls.agente = agente
-        cls.tipo_modelo = type(llm)
+        cls.tipo_modelo = ChatOpenAI
         cls.app = app
 
     def test_variantes_exactas_se_resuelven_sin_modelo_y_quedan_en_memoria(self):
@@ -52,12 +53,14 @@ class ConsolidacionTest(unittest.TestCase):
             self.assertEqual(modelo.call_count, 12)
 
             mensaje = AIMessage(content="", tool_calls=[{
-                "name": "RespuestaDocumentada", "args": {"respuesta": "Hola", "referencias": []},
+                "name": "RespuestaDocumentada", "args": {"respuesta": "Contiene cuatro piezas por caja.", "referencias": []},
                 "id": uuid4().hex,
             }])
             final = ChatResult(generations=[ChatGeneration(message=mensaje)])
             with patch.object(self.tipo_modelo, "_generate", return_value=final) as modelo:
-                respuesta = cliente.post("/preguntar", json={"texto": "Hola", "session_id": sesion})
+                respuesta = cliente.post("/preguntar", json={
+                    "texto": "¿Cuántas piezas por caja trae Brisket Swift Choice?", "session_id": sesion,
+                })
             self.assertEqual(respuesta.status_code, 200)
             self.assertEqual(modelo.call_count, 1)
 
