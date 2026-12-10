@@ -1,15 +1,17 @@
 from pathlib import Path
 import tempfile
 from time import perf_counter
+from typing import Literal
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse
 from langchain.agents.middleware.model_call_limit import ModelCallLimitExceededError
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from agente import PRODUCTOS, consultar, catalogo, link_pdf
 from evidencia import Evidencia
 from fichas_tecnicas import FichaComparable, OpcionFicha, ficha_comparable
+from resumen_tecnico import SolicitudResumen, generar_pdf
 from transcribir import transcribir
 from fastapi.staticfiles import StaticFiles
 
@@ -21,6 +23,7 @@ app = FastAPI(
 
 # Sirve los PDFs de las fichas: /fichas/nombre_del_archivo.pdf
 app.mount("/fichas", StaticFiles(directory="fichas"), name="fichas")
+app.mount("/static", StaticFiles(directory="static"), name="static")
 
 # ---------- MODELOS DE DATOS (lo que entra y sale de la API) ----------
 class Pregunta(BaseModel):
@@ -118,6 +121,32 @@ def comparar_fichas(seleccion: SeleccionComparacion):
         raise HTTPException(status_code=422, detail="Selecciona dos productos distintos")
     productos = [producto_del_catalogo(id_producto) for id_producto in seleccion.ids]
     return [ficha_comparable(producto, link_pdf(producto)) for producto in productos]
+
+
+def respuesta_pdf(resumen: SolicitudResumen, modo: Literal["inline", "attachment"]):
+    return Response(
+        generar_pdf(resumen),
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'{modo}; filename="resumen-tecnico.pdf"', "Cache-Control": "no-store"},
+    )
+
+
+@app.post("/resumen-tecnico/pdf", responses={200: {"content": {"application/pdf": {}}}}, response_class=Response)
+def descargar_resumen(resumen: SolicitudResumen):
+    """Genera un PDF con los elementos seleccionados de la conversación."""
+    return respuesta_pdf(resumen, "attachment")
+
+
+@app.post("/resumen-tecnico/documento", include_in_schema=False)
+def documento_resumen(datos: str = Form(...), modo: Literal["inline", "attachment"] = Form(...)):
+    try:
+        resumen = SolicitudResumen.model_validate_json(datos)
+    except ValidationError:
+        return HTMLResponse(
+            '<p data-error-pdf>El resumen contiene datos que no se pudieron exportar. Revisa la selección e inténtalo de nuevo.</p>',
+            status_code=422,
+        )
+    return respuesta_pdf(resumen, modo)
 
 
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)

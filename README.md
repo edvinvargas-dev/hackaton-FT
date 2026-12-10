@@ -38,6 +38,7 @@ Usa `docker compose ps` para comprobar el estado y `docker compose down` para de
 - **Ver la evidencia** y abrir la página exacta del PDF cuando la cita se puede verificar.
 - **Elegir y comparar variantes** lado a lado. Escribe «Short Rib» para ver las opciones de ese corte.
 - **Calcular pesos y cantidades** con los datos de la ficha. Pregunta «¿Cuánto pesan dos cajas de Entraña Gold?» para ver cómo se presenta un rango estimado.
+- **Generar un resumen técnico de la conversación** y descargarlo en PDF.
 
 ## 🏗️ Cómo funciona
 
