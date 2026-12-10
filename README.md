@@ -32,6 +32,21 @@ Necesitas Docker con Compose v2 y una [clave de OpenRouter](https://openrouter.a
 
 Usa `docker compose ps` para comprobar el estado y `docker compose down` para detener los servicios. Si sirves la API en otra dirección, puedes configurar `BASE_URL` en `.env` para los enlaces a fichas completas.
 
+### 📱 Probar la app desde el teléfono (opcional)
+
+1. Instala `cloudflared` una sola vez en la computadora donde corre la app. En Ubuntu/WSL2 para x86-64, descarga el `.deb` amd64 y ejecuta `sudo apt install ./cloudflared-linux-amd64.deb` desde la carpeta de descarga. [Descargas oficiales de Cloudflare](https://developers.cloudflare.com/tunnel/downloads/).
+2. Con la app levantada, ejecuta este comando en una terminal nueva de la computadora.
+
+   ```bash
+   cloudflared tunnel --url http://localhost:8000
+   ```
+
+3. Abre en el navegador del teléfono la URL `https://…trycloudflare.com` que imprime la terminal. Concede permiso al micrófono para enviar notas de voz.
+
+Si algún enlace a una ficha completa apunta a `localhost`, configura `BASE_URL` en `.env` con la URL HTTPS del túnel y ejecuta `docker compose up -d --force-recreate api` desde el repositorio.
+
+La URL cambia cada vez que abres el túnel. Compártela solo con quienes harán la prueba, porque cualquier persona con el enlace puede usar la app y consumir tus créditos de OpenRouter. Pulsa `Ctrl+C` en la terminal del túnel para cerrarlo al terminar.
+
 ## ✨ Qué puedes hacer
 
 - **Consultar por texto o voz** datos como empaque, peso y conservación. El chat recuerda el producto para preguntas de seguimiento.
