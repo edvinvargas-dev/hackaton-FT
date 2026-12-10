@@ -205,6 +205,11 @@
   .aviso { margin: 0 0 8px; padding: 8px 10px; background: var(--acento-claro); color: var(--acento-oscuro);
            border-radius: 8px; font-size: .86rem; }
 
+  .boton-whatsapp { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px;
+                    padding: 7px 12px; border-radius: 8px; background: #1f8f4e; color: #fff;
+                    font-size: .82rem; font-weight: 670; text-decoration: none; }
+  .boton-whatsapp:hover { background: #18733e; }
+
   @media (max-width: 970px) {
     .aplicacion { grid-template-columns: 216px minmax(0, 1fr); }
     .barra-lateral { padding-inline: 16px; }
@@ -448,6 +453,19 @@
       seccion.append(tarjeta);
     }
     if (seccion.childElementCount > 1) turno.append(seccion);
+  }
+
+  function agregarWhatsApp(turno, texto) {
+    // Arma un mensaje listo para el cliente y abre WhatsApp con el texto ya escrito
+    const limpio = texto.replace(/\*\*/g, "").replace(/^📄\s*/m, "").trim();
+    const mensaje = "Hola, le comparto la información del producto:\n\n" + limpio;
+    const enlace = document.createElement("a");
+    enlace.className = "boton-whatsapp";
+    enlace.href = "https://wa.me/?text=" + encodeURIComponent(mensaje);
+    enlace.target = "_blank";
+    enlace.rel = "noopener";
+    enlace.textContent = "📲 Enviar al cliente por WhatsApp";
+    turno.append(enlace);
   }
 
   function agregarHerramientas(turno, herramientas) {
@@ -704,6 +722,7 @@
       agregarMensaje(turno, contenido, "Asistente", true);
       agregarVariantes(turno, variantes);
       agregarEvidencias(turno, datos.evidencias);
+      if (variantes.length < 2 && datos.evidencias?.length) agregarWhatsApp(turno, datos.respuesta);
       agregarHerramientas(turno, datos.herramientas);
       productoActivo = null;
       desplazarAlFinal();
