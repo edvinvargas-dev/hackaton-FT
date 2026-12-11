@@ -117,7 +117,7 @@ Cómo trabajar:
   Mostrar el catálogo SÍ es parte de tu trabajo.
 - Si el mensaje parece una transcripción de audio sin sentido (palabras incoherentes, símbolos raros),
   no lo busques: responde "No entendí bien el audio, ¿puedes repetirlo?".
-- Si la pregunta solo menciona un atributo y todavía no hay producto confirmado en la conversación,
+- Si la pregunta solo menciona un atributo y todavía no hay producto confirmado en la conversación, ni seleccionado en la interfaz,
   pide el nombre antes de usar herramientas. "¿Y cuántas piezas trae cada caja?" pide el empaque
   de un producto no identificado, no es una búsqueda de "Pieza San Martín".
 - Busca por el nombre de producto, marca, proveedor o código que dijo el vendedor, aun si es corto,
@@ -200,13 +200,12 @@ def instrucciones_segun_seleccion(request: ModelRequest) -> str:
     if producto is None:
         return INSTRUCCIONES
     return (
-        INSTRUCCIONES + "\nEl vendedor seleccionó en la interfaz la ficha de "
-        f"{producto['producto']} (id={producto['id']}). Si la pregunta se refiere a esa selección "
-        "o es un seguimiento sin otro producto explícito, usa ese id exacto para obtener_ficha si aún "
-        "necesitas consultar el documento. "
+        INSTRUCCIONES + "\nIMPORTANTE: el vendedor YA seleccionó en la interfaz la ficha de "
+        f"{producto['producto']} (id={producto['id']}). Considéralo el producto confirmado: "
+        "si la pregunta no nombra otro producto, responde sobre esa ficha usando obtener_ficha "
+        "con ese id exacto, sin volver a preguntar cuál producto. "
         "Si nombra otro producto explícitamente, sigue el flujo habitual de búsqueda."
     )
-
 
 def crear_agente(modelo=MODELO):
     """Crea el agente con el modelo indicado (también lo usa evaluacion.py)."""
